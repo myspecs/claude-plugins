@@ -47,7 +47,7 @@ Severity: CRITICAL for constitution conflicts, uncovered functional requirements
    - Spec fixes: edit the document through the write-back protocol (`../implement/references/write-back-protocol.md`) or hand to `spec-authoring`.
    - Missing or partial implementation, MySpec format: append a `## Milestone N: Convergence` section to `tasks.md` before `## Dependency Graph`, with N continuing the milestone numbering and task numbers continuing after the highest existing task, in the standard format citing the affected requirement ids. OpenSpec format: append a `## N. Convergence` group with `- [ ] N.M` tasks. No `tasks.md` in the bundle: propose creating one through `spec-authoring`. Never edit or renumber existing tasks. If everything is converged, leave `tasks.md` untouched and say so.
    - Unrequested behaviour: propose either a new requirement (spec-authoring) or removal; do not decide alone.
-   - Record each remediation choice the user makes (accept or decline a fix, keep or remove behaviour) as a decision with the `decisions` skill.
+   - Record the user's remediation choices with the `decisions` skill.
 
 ## Limits
 

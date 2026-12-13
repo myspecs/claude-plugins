@@ -61,7 +61,7 @@ If the task or its requirements leave a decision open (ambiguous criterion, miss
 - Task-scoped: an indented `- Clarification: <question>: <answer>` bullet under that task in `tasks.md` (it shows as the task's details on the board).
 - Requirement-scoped: a `## Clarifications` section appended at the end of `requirements.md` with `- FR-001: <question>: <answer>` bullets. This section is a plugin convention; the platform does not generate it.
 
-Both go through the write-back protocol. Then record each answer in MySpec as a decision with the `decisions` skill, so collaborators see what was settled and why. Do not proceed on a guess for a product decision.
+Both go through the write-back protocol. Then record each answer with the `decisions` skill. Do not proceed on a guess for a product decision.
 
 ## 6. Implement the task
 
@@ -80,7 +80,7 @@ Both go through the write-back protocol. Then record each answer in MySpec as a 
 
 ## 8. Spec drift
 
-When implementation shows a requirement, design decision, or task is wrong or incomplete, do not silently diverge and do not quietly rewrite the spec either. Describe the discrepancy and the proposed wording, get the user's agreement, then apply it: small corrections through the write-back protocol; new sections or documents through the `spec-authoring` skill. Record the agreed correction as a decision with the `decisions` skill. Edits to your own task's sub-bullets (clarifications, progress) and its status and planning fields need no separate approval. Gaps discovered after the fact: the `analyze` skill's convergence mode appends tasks without rewriting existing ones. Mention every spec edit in the report.
+When implementation shows a requirement, design decision, or task is wrong or incomplete, do not silently diverge and do not quietly rewrite the spec either. Describe the discrepancy and the proposed wording, get the user's agreement, then apply it: small corrections through the write-back protocol; new sections or documents through the `spec-authoring` skill. Record it with the `decisions` skill. Edits to your own task's sub-bullets (clarifications, progress) and its status and planning fields need no separate approval. Gaps discovered after the fact: the `analyze` skill's convergence mode appends tasks without rewriting existing ones. Mention every spec edit in the report.
 
 ## 9. Milestone checkpoint
 

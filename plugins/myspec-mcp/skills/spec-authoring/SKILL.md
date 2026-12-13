@@ -35,7 +35,7 @@ Each reference carries the section skeleton, id conventions, and the quality rul
 
 - Read what already exists first: local spec files, the repository (for brownfield work), and any bundle already on the platform (`list_spec_file`, `read_spec_file`). Later documents must build on earlier ones: requirements obey the constitution, the solution uses only constitution-approved technology, every FR gets a solution and at least one task.
 - Ground brownfield claims in files you actually read. Never invent modules, dependencies, or behaviour. A `BR-` entry must reference a real `file:line`.
-- Ask the user for decisions the documents need (target users, stack, non-goals) instead of guessing. Once the bundle belongs to a MySpec project, record each answer as a decision with the `decisions` skill. Keep each document proportionate to the project; omit optional sections rather than padding them.
+- Ask the user for decisions the documents need (target users, stack, non-goals) instead of guessing. Record each answer with the `decisions` skill. Keep each document proportionate to the project; omit optional sections rather than padding them.
 - Write locally under `specs/<bundle>/` or `openspec/changes/<change-id>/` in the repository unless the user wants another location.
 
 ## 4. Self-review against the platform's rules
