@@ -20,7 +20,7 @@ Record a decision when all of these hold:
 
 The usual moments: the `implement` skill's clarifying questions (step 5) and spec drift corrections (step 8), choices made while writing documents with `spec-authoring`, and remediation choices after `analyze`. Record every question of a multi-question round as its own decision.
 
-Record without asking first: the user already decided, and the record is part of keeping the spec the source of truth. Tell them in one line what you recorded. If the user says not to record decisions, stop for the rest of the session. Recording never replaces the spec write-back: a clarification still goes into `tasks.md` or `requirements.md` as the `implement` skill says. Do both.
+Record without asking first: the user already decided, and the record is part of keeping the spec the source of truth. Tell them in one line what you recorded, with the link to the project's Decisions tab (section 5). If the user says not to record decisions, stop for the rest of the session. Recording never replaces the spec write-back: a clarification still goes into `tasks.md` or `requirements.md` as the `implement` skill says. Do both.
 
 ## 2. Before the first record
 
@@ -59,3 +59,11 @@ On `version_conflict`, `get_decision` again, check your change still makes sense
 ## 5. Report
 
 Say which decisions you recorded or changed, by question, in one line each (for example: "Recorded in MySpec: payment retries use exponential backoff, 3 attempts."). When a record failed and you stopped trying, say why once.
+
+Always end with where the user can review all of the project's decisions: the project's Decisions tab in the MySpec webapp. Build the link from the `project_id` you recorded into:
+
+```text
+https://app.myspec.dev/projects/<project_id>/decisions
+```
+
+Give the same link whenever the user asks where to see, review or check the decisions ("where can I see our decisions?", "show me the decisions on MySpec"), together with what `list_decisions` returns. Build it only from a `project_id` a MySpec tool returned, never from a guess.
