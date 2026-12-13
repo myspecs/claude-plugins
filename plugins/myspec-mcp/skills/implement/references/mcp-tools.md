@@ -10,6 +10,7 @@ Every write is recorded as an AI change. Access follows the project role (read, 
 | 0.5.0 | `start_spec_session`, spec file comments, the `quality` file type |
 | 1.1.1 | Task board tools, project roles (`viewer_role`), `auth status` |
 | 1.1.2 | `move_spec_folder` |
+| 1.1.7 | Decision tools |
 
 ## Projects
 
@@ -97,6 +98,17 @@ Versioned multi-file bundles, such as a clickable HTML prototype, stored as one 
 | `rollback_artifact` | `artifact_id`, `revision_number`, `expected_version?`, `message?` | Appends a revision equal to the target (the new head is `revision_count + 1`); `no_change: true` when the target is the head |
 
 There is no tool to rename, trash or delete an artifact; that is done in the webapp.
+
+## Decisions
+
+Decisions made outside MySpec chats; how to use them: the `decisions` skill.
+
+| Tool | Inputs | Returns and notes |
+|---|---|---|
+| `record_decision` | `project_id`, `question`, `options?` (`[{id, label, description?, recommended?}]`), `chosen_option_ids?`, `other_text?`, `rationale?`, `stage?`, `related_files?`, `source_agent?`, `source_ref?` | The decision with `decision_id` and `version` (1). Needs a chosen option or `other_text` |
+| `list_decisions` | `project_id`, `status?` (`active`, `superseded`), `limit?` (default 100, max 500), `cursor?` | Recorded decisions newest first, `next_cursor` while more remain |
+| `get_decision` | `project_id`, `decision_id` | One decision with its `version` |
+| `update_decision` | `project_id`, `decision_id`, `expected_version`, any `record_decision` field, `status?`, `superseded_by?` | Changes or supersedes a recorded decision; chat decisions are refused |
 
 ## Stream tokens
 

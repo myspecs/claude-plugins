@@ -76,6 +76,7 @@ Skill names are lowercase with hyphens and do not repeat the plugin name. Only e
 - Spec file paths on the platform are rooted at `specs/` or `openspec/` with at most three directory levels below the root. `download_spec_file` mirrors them under `.specs/` locally.
 - `update_spec_file` takes `expected_version` (the `content_version` from the read the body was based on).
 - The platform parses every checkbox in a `tasks` file into its task board and writes statuses with `set_task_status` (`[ ]` pending, `[-]` in progress, `[x]` done); planning fields (assignee, priority, labels, cycle, dates, relationships) live on the board (`update_tasks`). The task tools fail with "the task board is turned off" where the board is off.
+- Decision tools (1.1.7+): `record_decision`, `list_decisions`, `get_decision`, `update_decision` (takes `expected_version`). Decisions are never deleted, only superseded; MySpec chat decisions are read-only.
 - Artifacts are versioned multi-file bundles (website prototypes) per project; specs link them with `[Name](artifacts/<slug>)`. No artifact or task events exist on the project stream.
 - Source of truth for tool behaviour: `projects/mcp-server/src/server/tools/*.ts` in the myspec-monorepo; document formats: the `.prompty` templates under `projects/ai-agent/src/modules/agentic-workflow/workflows/*/prompts/templates/`.
 
@@ -111,6 +112,7 @@ The platform emits `- [ ]`, parses every checkbox into its task board, and owns 
 - Extra information goes in indented sub-bullets under a task (`- Clarification:`, `- Progress:`, `- Merged:`) or in trailing sections (`## Clarifications` in requirements.md, `## Milestone N: Convergence` in tasks.md; a `## Branch Plan` written by myspec-factory 1.x is still read, each lane as one group, but never written). Never new annotation lines or inline markers.
 - Local, gitignored state lives in `.specs/<bundle>/progress.md`.
 - Analysis is read-only; remediation needs approval and is append-only.
+- The user's answers to spec questions are recorded through the `decisions` skill, in addition to the spec write-back. Every skill that asks a spec question points to it.
 - Commits happen only when the user opts in at the start of a loop.
 
 ## myspec-factory conventions

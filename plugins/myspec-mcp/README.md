@@ -8,7 +8,7 @@ Use it on its own to build a spec one task at a time, or as the base of the [MyS
 
 MySpec is an AI architect that interviews you and produces a spec bundle: `constitution.md`, `requirements.md`, `solution.md`, and `tasks.md` for new projects, or change proposals and requirement deltas for existing codebases (MySpec brownfield and OpenSpec formats).
 
-This plugin registers the official `@myspec/mcp-server` MCP server and adds seven skills, so Claude Code can read those specs, build them task by task, check code against the spec, show progress on MySpec's task board, write new specs in MySpec's formats or start a MySpec session to write them, work with MySpec artifacts such as clickable prototypes, and share a local repository with a MySpec brownfield session.
+This plugin registers the official `@myspec/mcp-server` MCP server and adds eight skills, so Claude Code can read those specs, build them task by task, check code against the spec, show progress on MySpec's task board, write new specs in MySpec's formats or start a MySpec session to write them, record on MySpec the decisions you make with Claude, work with MySpec artifacts such as clickable prototypes, and share a local repository with a MySpec brownfield session.
 
 ## What is Spec Driven Development (SDD)?
 
@@ -56,10 +56,11 @@ New projects (greenfield) use the first four. Changes to existing code (brownfie
 ## Features
 
 - **No-config MCP server**: runs `npx -y @myspec/mcp-server` over stdio. The plugin holds no secrets.
-- **MySpec tools** for projects, spec files (with safe concurrent writes), the task board, review comments, attachments, spec sessions, artifacts, and event stream tokens.
+- **MySpec tools** for projects, spec files (with safe concurrent writes), the task board, review comments, attachments, spec sessions, artifacts, decisions, and event stream tokens.
 - **Build from the spec** (`implement`): resume where the team left off, claim the next task on MySpec's task board (in progress, assigned to you), ask about open points before coding, write tests from acceptance criteria, build one task at a time, check it against the constitution, mark it done without overwriting other people's edits, and stop at milestones. A prototype the spec links to is used as the UI reference.
 - **Check the spec** (`analyze`, read-only): constitution alignment, requirement-to-task coverage with a percentage, unclear wording, dependency cycles, and whether the code matches the spec. Adds gap tasks only when you approve.
 - **Write specs** (`spec-authoring`): constitution, requirements (EARS+), solution, tasks, proposals, requirement deltas, and OpenSpec changes in the exact formats MySpec's reviewers expect, then push them.
+- **Record decisions** (`decisions`): your answers to Claude's spec questions are recorded on MySpec, with a link to the project's Decisions tab. A changed decision replaces the old one.
 - **Work with artifacts** (`artifacts`): find and read MySpec artifacts (versioned multi-file bundles such as a clickable website prototype), create or revise them safely, roll back, and link them from spec files.
 - **Start a MySpec session** (`start-session`): let Claude open a MySpec spec session for you, with an opening message written from your repository and the conversation, and hand you the link to continue in the webapp.
 - **Share local code** (`reverse-bridge`): give a MySpec brownfield session read-only access to a local repository.
@@ -146,6 +147,7 @@ Restart Claude Code after updating. To remove: `/plugin uninstall myspec-mcp@mys
 | `implement` | Automatic | "implement the next task", resume, "my tasks", `tasks.md`, `requirements.md`, FR/NFR ids, pulling specs, applying a change proposal |
 | `analyze` | Automatic | "verify the spec", "does the code match the spec", coverage, traceability, drift, milestone checks |
 | `spec-authoring` | Automatic | writing or updating a spec document, EARS+ acceptance criteria, AR/BR/CR deltas, OpenSpec changes, pushing specs |
+| `decisions` | Automatic | answering a spec question, "what did we decide", "we changed our mind" |
 | `artifacts` | Automatic | a prototype, mockup or artifact on MySpec, an `artifacts/<slug>` link in a spec, updating or rolling back an artifact |
 | `start-session` | Automatic | "have MySpec write the spec", "start a MySpec session", generating or editing a bundle with MySpec's AI |
 | `reverse-bridge` | Automatic | sharing a local repository with a MySpec brownfield session, `reverse_mcp_unavailable` |
@@ -165,6 +167,7 @@ The server is named `myspec`. Its tools show up in Claude Code as `mcp__plugin_m
 | Attachments | `get_attachment`, `upload_attachment`, `list_attachments`, `read_attachment` |
 | Spec sessions | `list_spec_sessions`, `get_spec_session`, `start_spec_session`, `rename_spec_session`, `archive_spec_session`, `unarchive_spec_session`, `delete_spec_session` |
 | Artifacts | `list_artifacts`, `get_artifact`, `read_artifact_file`, `create_artifact`, `write_artifact_revision`, `rollback_artifact` |
+| Decisions | `record_decision`, `list_decisions`, `get_decision`, `update_decision` |
 | Stream tokens | `create_stream_token`, `list_stream_tokens`, `revoke_stream_token` |
 
 Full tool reference: [skills/implement/references/mcp-tools.md](skills/implement/references/mcp-tools.md).
@@ -173,7 +176,7 @@ Full tool reference: [skills/implement/references/mcp-tools.md](skills/implement
 
 1. Resume: read the task statuses on MySpec (`[ ]` to do, `[-]` in progress, `[x]` done, with who is on each), the local `.specs/<bundle>/progress.md`, and git history. Pick the next task and mark it in progress, assigned to you.
 2. Read the constitution in full, then only the requirement and solution sections the next task cites.
-3. Ask about open decisions (at most five multiple-choice questions) and write the answers back into the bundle.
+3. Ask about open decisions (at most five multiple-choice questions), write the answers back into the bundle, and record each one as a decision on MySpec.
 4. Write one test per acceptance criterion, then the code, then check it against the constitution.
 5. Mark the task done on MySpec, update the progress note, and commit if you asked for commits.
 6. At each milestone: run the full test suite, check code against the spec, and wait for your review.
@@ -193,6 +196,7 @@ Start a MySpec session to spec a rate limiter for this repo.
 Show me the checkout prototype on MySpec and build the screen to match it.
 Upload this prototype folder to project X as an artifact.
 What tasks are assigned to me on MySpec?
+What decisions have we recorded for project X on MySpec?
 ```
 
 ## Configuration
