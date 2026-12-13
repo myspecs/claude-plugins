@@ -10,6 +10,7 @@ Every write is recorded as an AI change. Access follows the project role (read, 
 | 0.5.0 | `start_spec_session`, spec file comments, the `quality` file type |
 | 1.1.1 | Task board tools, project roles (`viewer_role`), `auth status` |
 | 1.1.2 | `move_spec_folder` |
+| after 1.1.6 (`next` prerelease until a stable release) | Decision tools: `record_decision`, `list_decisions`, `get_decision`, `update_decision` |
 
 ## Projects
 
@@ -97,6 +98,17 @@ Versioned multi-file bundles, such as a clickable HTML prototype, stored as one 
 | `rollback_artifact` | `artifact_id`, `revision_number`, `expected_version?`, `message?` | Appends a revision equal to the target (the new head is `revision_count + 1`); `no_change: true` when the target is the head |
 
 There is no tool to rename, trash or delete an artifact; that is done in the webapp.
+
+## Decisions
+
+Decisions the user makes outside MySpec chats, for example with Claude Code, recorded in the project so it keeps them with its history. When and how to record one: the `decisions` skill (its `references/decision-rules.md` holds every limit and error). Only decisions recorded through these tools can be changed; decisions taken in MySpec chats are read-only and are not listed here. Nothing is ever deleted. Recording needs the write role; a read-only API token is refused.
+
+| Tool | Inputs | Returns and notes |
+|---|---|---|
+| `record_decision` | `project_id`, `question`, `options?` (`[{id, label, description?, recommended?}]`, at most 20), `chosen_option_ids?`, `other_text?`, `rationale?`, `stage?`, `related_files?` (at most 50), `source_agent?`, `source_ref?` | Needs `chosen_option_ids`, `other_text`, or both; every chosen id must be one of the options. Returns the decision: `decision_id`, the fields above, `origin` (`mcp`), `status` (`active`), `superseded_by`, `created_by`, `created_at`, `updated_by`, `updated_at`, `version` (1) |
+| `list_decisions` | `project_id`, `status?` (`active`, `superseded`), `limit?` (default 100, max 500), `cursor?` | `decisions[]` newest first, and `next_cursor` only while more remain |
+| `get_decision` | `project_id`, `decision_id` | One decision with its current `version` |
+| `update_decision` | `project_id`, `decision_id`, `expected_version`, any `record_decision` field, `status?`, `superseded_by?` | A field left out stays, `null` clears it, lists are replaced whole. `superseded_by` names another active recorded decision in the same project and marks this one superseded; `status: active` restores it and clears `superseded_by` (never send both). Refusals: `chat_decision_read_only` (404), `not_mcp_origin` (403), `version_conflict` (409, with `current_version`: read again and retry), `invalid_superseded_by` (400) |
 
 ## Stream tokens
 

@@ -39,7 +39,7 @@ Keep facts you verified separate from guesses; never invent requirements. Show t
 1. `start_spec_session` with `project_id`, `mode`, `prompt`, and the optional fields chosen above, plus a short `session_title`.
 2. On a timeout or transport error, do not call again: `list_spec_sessions` (newest first) to find the session it may already have created, and use that one.
 3. Relay to the user: the `session_url`, a one-line summary of `assistant_text`, and what the session waits for (`pending_action`: answer a form, decide on a file, give review feedback, choose an option; `turn_still_running` means the first turn is still working). `first_turn_error` or `warnings` (for example no bridge connected) do not mean the session is missing: relay the link with them.
-4. Stop there. Do not answer the session's questions or drive its workflow through other tools; the user continues in the webapp.
+4. Stop there. Do not answer the session's questions or drive its workflow through other tools; the user continues in the webapp. MySpec keeps the decisions taken in that session itself, so do not record them with the `decisions` skill.
 
 ## 4. Afterwards
 
