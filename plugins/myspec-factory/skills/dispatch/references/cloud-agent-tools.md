@@ -126,7 +126,7 @@ Never archive an idle agent that still has a queue, or a session outside the reg
 Only when `claude --cloud` cannot run in this session (for example no pseudo-terminal) while the policy allows cloud agents. Never to get round a refusal: an untrusted folder, an organisation policy, or a permission denial goes to the user.
 
 1. Check that `claude -p … --cloud` works here. If not, the session can get only its first assignment, because `send_message` cannot carry the next one (it is read as data): say so before starting it.
-2. `list_environments`, and take the cloud environment the user agreed to. Always pass `environment_id`: without it the new session inherits the manager's own environment, which can be the user's computer.
+2. Take the environment saved for this clone (`cloud-env.py show`, the `setup` skill §3a), and check with `list_environments` that it exists; with none saved, ask the user to pick from that list. Always pass `environment_id`: without it the new session inherits the manager's own environment, which can be the user's computer.
 3. `create_session` with `title: "<name> (a<k>)"`, `prompt` (the full agent brief), `source_url`, `source_revision` (the pushed base branch), `model` and `effort` from the agent's rung, and `permission_mode: "auto"`. Never `plan`, which waits for a person. Leave out `outcome_branch` (an agent uses one branch per assignment) and `extra_allowed_tools`.
 4. Check title and model with `get_session`, then record the agent like any other, with `--path cloud-cli` (the dispatch skill §4).
 

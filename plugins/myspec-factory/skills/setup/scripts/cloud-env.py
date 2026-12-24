@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Show or save the cloud environment that `claude --cloud` uses for one clone (the setup skill, section 3).
+
+Usage: cloud-env.py show <clone>
+       cloud-env.py set <clone> <env_...>
+
+Works on one key, remote.defaultEnvironmentId, and never prints anything else: settings files hold secrets.
+`show` prints one line per settings file that has the key, then the one that counts:
+  local|project|user <id>
+  effective <id> (<layer>)   |   effective none
+Local (.claude/settings.local.json) wins over project (.claude/settings.json), then user (~/.claude/settings.json).
+An organisation's managed settings win over all of them and are not read here. A self-hosted ccpool_ id in local or
+project settings is ignored by Claude Code, so it is shown as ignored.
+`set` writes the key into <clone>/.claude/settings.local.json and keeps every other setting. It refuses a ccpool_ id
+(pass --environment when starting an agent instead), a file that is not valid JSON, and a file git does not ignore.
+Exit codes: 0 done, 1 refused or unreadable, 2 usage error.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def die(msg, code=1):
+    print(f"cloud-env: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def read(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        die(f"{path} is not readable JSON; fix it by hand first")  # never echo the content or the parser's excerpt
+    if not isinstance(data, dict):
+        die(f"{path} is not a JSON object")
+    return data
+
+
+def env_id(data):
+    remote = data.get("remote")
+    v = remote.get("defaultEnvironmentId") if isinstance(remote, dict) else None
+    return v if isinstance(v, str) and re.fullmatch(r"(env|ccpool)_\w+", v) else None
+
+
+def show(clone):
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    effective = None
+    for layer, path in (("local", os.path.join(clone, ".claude", "settings.local.json")),
+                        ("project", os.path.join(clone, ".claude", "settings.json")),
+                        ("user", os.path.join(home, "settings.json"))):
+        v = env_id(read(path))
+        if not v:
+            continue
+        ignored = v.startswith("ccpool_") and layer != "user"
+        print(f"{layer} {v}" + (" (ignored: self-hosted ids do not work in this file)" if ignored else ""))
+        if not ignored and effective is None:
+            effective = f"{v} ({layer})"
+    print(f"effective {effective or 'none'}")
+
+
+def save(clone, value):
+    if value.startswith("ccpool_"):
+        die("a self-hosted environment is ignored in this file; start agents with --environment " + value)
+    if not re.fullmatch(r"env_\w+", value):
+        die(f"not an environment id: {value!r} (expected env_...)", 2)
+    path = os.path.join(clone, ".claude", "settings.local.json")
+    if subprocess.run(["git", "-C", clone, "check-ignore", "-q", path]).returncode != 0:
+        die(f"git does not ignore {path}; add .claude/settings.local.json to .gitignore first")
+    data = read(path)
+    if "remote" in data and not isinstance(data["remote"], dict):
+        die(f"`remote` in {path} is not an object; fix it by hand first")
+    data.setdefault("remote", {})["defaultEnvironmentId"] = value
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    target = os.path.realpath(path)  # keep a symlinked settings file a symlink
+    fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=os.path.dirname(target))  # mode 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if os.path.exists(target):
+            os.chmod(tmp, os.stat(target).st_mode & 0o7777)
+        os.replace(tmp, target)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    print(f"saved {value} in {path}")
+
+
+def main():
+    a = sys.argv[1:]
+    if not ((len(a) == 2 and a[0] == "show") or (len(a) == 3 and a[0] == "set")):
+        print(__doc__, file=sys.stderr)
+        return 2
+    clone = os.path.abspath(a[1])
+    if not os.path.isdir(os.path.join(clone, ".git")) and not os.path.isfile(os.path.join(clone, ".git")):
+        die(f"{clone} is not the root of a git clone", 2)
+    show(clone) if a[0] == "show" else save(clone, a[2])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

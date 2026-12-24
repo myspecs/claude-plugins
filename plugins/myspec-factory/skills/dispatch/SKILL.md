@@ -97,8 +97,9 @@ Before the first agent starts, in the **local clone of the target repository** (
 0. The run rules are answered and recorded under `policy` (the output style's run loop step 2). Without them, start nothing and run no build or test.
 1. `cd <clone> && git remote -v && git status -sb` — confirm it is the right repository and note the branch. Ask the user for the path when no clone is at hand; never dispatch from a directory whose remote you have not just read. The clone must be a folder Claude Code already trusts (opened once interactively): `claude --cloud` stops at the folder-trust dialog in an untrusted folder, such as a fresh clone in the scratchpad.
 2. Confirm the base branch is pushed: `git fetch origin <base> && git rev-parse HEAD origin/<base>`. The cloud clones the GitHub remote, not the local checkout, so unpushed commits and uncommitted files do not reach an agent — say so when the checkout is dirty.
-3. Write each brief and assignment message to a file in the scratchpad. They are passed as `"$(cat <file>)"`, never inlined.
-4. Once per run, before the first agent starts: check which session tools this session has (`references/cloud-agent-tools.md` § Check what this session has), and find the repository's factory board (`registry.py … board`, then `Artifact` `list`) and start the run on it; publish one only when none exists (`board` skill §1-§3). No Artifact tools, or a refused publish: run without a board and drop the brief's `## Factory board` section.
+3. Check which cloud environment the agents will get: `python3 <plugin root>/skills/setup/scripts/cloud-env.py show <clone>`. No `local` line, and no self-hosted environment agreed for this run: settle it with the user as the `setup` skill §3a says.
+4. Write each brief and assignment message to a file in the scratchpad. They are passed as `"$(cat <file>)"`, never inlined.
+5. Once per run, before the first agent starts: check which session tools this session has (`references/cloud-agent-tools.md` § Check what this session has), and find the repository's factory board (`registry.py … board`, then `Artifact` `list`) and start the run on it; publish one only when none exists (`board` skill §1-§3). No Artifact tools, or a refused publish: run without a board and drop the brief's `## Factory board` section.
 
 ## 3. Choose the path
 

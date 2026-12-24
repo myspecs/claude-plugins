@@ -82,6 +82,16 @@ Cloud sessions run on Anthropic's infrastructure with a clone of the repository.
 2. A cloud environment exists with network egress to `registry.npmjs.org`, `auth.myspec.dev`, `app.myspec.dev`, and the platform host, and carries `MYSPEC_API_TOKEN` (there is no browser in the cloud, so `login` cannot run there). Prefer the environment's API credentials feature over a plain environment variable where the plan offers it. The user configures this at claude.ai/code; you cannot. When this session has `get_environment`, use it to check the hosts and the variable names (the dispatch skill's `references/cloud-agent-tools.md` § Check the environment).
 3. Agents do not strictly need MySpec access: the manager inlines the spec excerpts into every brief and assignment, and agents report through pull requests. MySpec access in agents is only needed when the brief tells them to read more of the bundle.
 
+## 3a. Choose the cloud environment for this repository
+
+`claude --cloud` starts each agent in the default cloud environment, which may belong to another project. Settle it once per clone and save it in the clone's own `.claude/settings.local.json`, so every agent started from it lands in the same place and nothing is committed. The script reads and writes only that one key and never prints the rest of the file:
+
+1. `python3 <this skill's base directory>/scripts/cloud-env.py show <clone>`: the environment each settings file names, and the one that counts.
+2. Ask with `AskUserQuestion` which environment the factory's agents use. With `list_environments` in this session, offer the environments by name and id. Without it, offer: keep the effective one (Recommended when there is one), or choose another. To choose another, the user runs `/remote-env` in an interactive session; it saves the choice as the default for all their projects, so run `show` again, take the id from the `user` line, and tell them they can run `/remote-env` once more to put their old default back. The id may also be pasted. Never invent one.
+3. `cloud-env.py set <clone> <env_...>`, then `show` again: the `effective` line must name it.
+
+A self-hosted environment (`ccpool_...`) does not work in this file: keep its id for the run and pass `--environment <ccpool_...>` whenever an agent starts (the dispatch skill's `references/cloud-vs-local.md` § Choosing the cloud environment). An archived environment does not fail: the session starts in a fallback one. Check the first agent's environment as that section says.
+
 ## 3b. Agents: local readiness and credentials
 
 A local agent (`claude --bg` session) runs on this machine with the user's environment, so its MySpec access is the manager's responsibility:
@@ -121,7 +131,7 @@ Local worktree sessions need `git worktree` support and the `claude` CLI; check 
 
 ## 6. Report
 
-Table: party, check, status, fix. Then say whether Remote Control is connected, whether the factory board tools are present, whether cloud dispatch is possible, whether MySpec-in-agent is configured, and the merge policy inputs you found (default branch, protection, required checks, whether CI really runs, the reviewer whose approval gates a merge or that there is none), and the run rules saved from the last run (`registry.py --file .specs/<bundle>/factory-sessions.json policy-defaults`, any bundle name). Keep those inputs for the run: once a bundle is chosen they go under `policy` in `.specs/<bundle>/factory-sessions.json`, so the run does not rediscover them. They are discoverable or run preferences, so they never go into `CLAUDE.md`; the only committed factory fact is the board link (`board` skill).
+Table: party, check, status, fix. Then say whether Remote Control is connected, whether the factory board tools are present, whether cloud dispatch is possible, which cloud environment this clone uses, whether MySpec-in-agent is configured, and the merge policy inputs you found (default branch, protection, required checks, whether CI really runs, the reviewer whose approval gates a merge or that there is none), and the run rules saved from the last run (`registry.py --file .specs/<bundle>/factory-sessions.json policy-defaults`, any bundle name). Keep those inputs for the run: once a bundle is chosen they go under `policy` in `.specs/<bundle>/factory-sessions.json`, so the run does not rediscover them. They are discoverable or run preferences, so they never go into `CLAUDE.md`; the only committed factory fact is the board link (`board` skill).
 
 ## 7. Pick the project and open its event feed
 

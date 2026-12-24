@@ -28,10 +28,29 @@ Source: the Claude Code on the web documentation (code.claude.com/docs/en/claude
 claude --cloud "<brief text>" --permission-mode auto         # new cloud session for the current repo, in auto mode
 claude --cloud "<brief text>" --name "Ada (a1)" --model opus --effort high --permission-mode auto   # named, with the agent's model and effort
 claude --cloud "<brief text>" --environment <ccpool_...> --permission-mode auto   # on a specific self-hosted environment
+claude --settings '{"remote":{"defaultEnvironmentId":"<env_...>"}}' --cloud "<brief text>" --permission-mode auto   # one agent in another Anthropic-hosted environment (untested)
 claude -p "<follow-up>" --cloud <session_id|url>             # send one message to a running or idle session, then exit
 claude -p "<follow-up>" --cloud <session_id> --output-format json   # {ok, session_id, url}
 claude --teleport <session_id>                               # pull the session's branch and history into this terminal
 ```
+
+### Choosing the cloud environment
+
+The environment decides the network access, the variables and the setup script an agent gets. The first of these that applies wins:
+
+| Way | Environments | Applies to |
+|---|---|---|
+| `--environment <id>` on the start command | Self-hosted `ccpool_...` only; an `env_...` id is refused | That session |
+| `--settings '{"remote":{"defaultEnvironmentId":"<id>"}}'` on the start command | `env_...` and `ccpool_...`. From the settings precedence; not tried in a factory yet | That session |
+| `remote.defaultEnvironmentId` in the clone's `.claude/settings.local.json` (saved by the `setup` skill §3a), then `.claude/settings.json` | `env_...` only; a `ccpool_...` id is ignored there | Every session started from that clone |
+| `/remote-env`, which writes the same key to the user settings | Both | Every project on the machine |
+| `environment_id` of the `create_session` tool | Both | That session (`cloud-agent-tools.md`) |
+
+An organisation's managed settings win over every settings file and over `--settings`. No environment variable for this is documented.
+
+The factory uses the clone's saved environment and passes no flag. `cd <clone>` before `claude --cloud`, as always, or the saved environment is not read. Use a flag only when the user wants one agent somewhere else, or for a self-hosted environment. A follow-up (`claude -p … --cloud <session_id>`) never takes one: a session keeps its environment.
+
+When the saved environment was archived, the CLI starts the session in a fallback environment without a documented warning, and what it does with a mistyped id is not documented. `claude --cloud` is not documented to print the environment either. So before the first agent, check the id with `list_environments` where this session has it; otherwise ask the user to confirm the first agent's environment on claude.ai/code.
 
 Facts that shape dispatch:
 
