@@ -11,9 +11,12 @@ Runs every item of the gate from fresh GitHub state and prints one line per item
   1 approval   the reviewer's latest review is APPROVED on the current head
   2 checks     every check on the head passed (SUCCESS, SKIPPED or NEUTRAL), none pending, and every
                required check of the base branch reported at all; a required check that never reported
-               is usually skipped by a workflow `paths` filter
+               is usually skipped by a workflow `paths` filter. In a native GitHub stack the required
+               checks of the stack's trunk count too, since the stack merges into it
   3 threads    no unresolved review thread
-  4 merge      the pull request is open, mergeStateStatus is CLEAN, auto-merge is off
+  4 merge      the pull request is open, mergeStateStatus is CLEAN, auto-merge is off; warns when the branch
+               it merges into has no protection (no classic protection and no ruleset), or when your
+               account can bypass its protection (then GitHub will not stop a merge that fails it)
   5 verified   --verified-sha is the head, or only documentation changed after it. Documentation is
                Markdown-like files (.md, .mdx, .rst, .adoc), docs/ and LICENSE/CHANGELOG/README, except
                under src/, data/, prompts/, skills/, templates/, agents/, commands/ or output-styles/,
@@ -23,17 +26,18 @@ Runs every item of the gate from fresh GitHub state and prints one line per item
   7 base       the base gained nothing in this pull request's areas since its merge base (documentation
                on either side is ignored; an area is projects/<x>, packages/<x> and the like, else the
                top-level directory or file), and its
-               migrations still sort last and leave applied ones untouched (migration-check.py)
+               migrations still sort last and leave applied ones untouched (migration-check.py). In a
+               native stack the trunk is checked too, and migrations are checked against the trunk
 Not checked here, still the manager's: open board questions, deviations the owner has not decided,
 a release hold recorded only in the registry (hold_until), and anything the checks cannot see.
 
 Lines:
-  gate PR #<n> head <sha8> base <branch>@<sha8>
+  gate PR #<n> head <sha8> base <branch>@<sha8> [stack #<s> trunk <branch>@<sha8>]
   PASS|FAIL|WARN <item> <name>: <detail>
   gate: pass | gate: FAIL (items <list>)
   github-unreachable (<what failed>)    -- the state is UNKNOWN; exit 3
 Exit codes: 0 every item passed, 1 an item failed, 2 usage or local git error, 3 GitHub unreachable.
-Never checks out or switches branches: it only fetches into FETCH_HEAD and origin/<base>.
+Never checks out or switches branches: it only fetches into FETCH_HEAD, origin/<base> and origin/<trunk>.
 """
 import argparse
 import json
@@ -126,19 +130,40 @@ def main():
         print(f"{verdict} {item} {name}: {detail}")
 
     try:
-        repo = sh(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], clone,
-                  "gh repo view").strip()
+        repo, default, perm = sh(["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef,viewerPermission",
+                                  "--jq", "[.nameWithOwner, .defaultBranchRef.name, .viewerPermission] | @tsv"],
+                                 clone, "gh repo view").strip().split("\t")
         pr = json.loads(sh(["gh", "pr", "view", str(a.pr), "--json",
                             "number,title,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,"
                             "autoMergeRequest,statusCheckRollup,body,comments"], clone, "gh pr view"))
         head, base = pr["headRefOid"], pr["baseRefName"]
-        sh(["git", "fetch", "-q", "origin", base], clone, "git fetch base")
+        gone = None
+        f = subprocess.run(["git", "-C", clone, "fetch", "-q", "origin", base], capture_output=True, text=True)
+        if f.returncode != 0:
+            if pr["state"] == "OPEN" or not re.search(r"couldn't find remote ref", f.stderr):
+                raise Unreachable("git fetch base")
+            gone = base  # a stacked parent branch deleted after the merge: read the trunk instead
         if not has_commit(clone, head):
             sh(["git", "fetch", "-q", "origin", f"pull/{a.pr}/head"], clone, "git fetch pull head")
         if not has_commit(clone, head):
             sh(["git", "fetch", "-q", "origin", head], clone, "git fetch head sha")
+        # A pull request in a native GitHub stack merges into the stack's trunk, not into its base.
+        trunk, stack_no = base, None
+        stacks = sh(["gh", "api", f"repos/{repo}/stacks?pull_request={a.pr}"], clone, "gh api stacks", ok_404=True)
+        for s in json.loads(stacks) if stacks else []:
+            if any(x.get("number") == a.pr for x in s.get("pull_requests") or []):
+                trunk, stack_no = (s.get("base") or {}).get("ref") or base, s.get("number")
+                break
+        if gone:
+            base = trunk if trunk != gone else default
+            sh(["git", "fetch", "-q", "origin", base], clone, "git fetch base")
         tip = git(clone, "rev-parse", f"origin/{base}").strip()
-        print(f"gate PR #{a.pr} head {head[:8]} base {base}@{tip[:8]}")
+        line = f"gate PR #{a.pr} head {head[:8]} base {base}@{tip[:8]}" + (f" ({gone} was deleted)" if gone else "")
+        if trunk != base:
+            sh(["git", "fetch", "-q", "origin", trunk], clone, "git fetch trunk")
+            trunk_tip = git(clone, "rev-parse", f"origin/{trunk}").strip()
+            line += f" stack #{stack_no} trunk {trunk}@{trunk_tip[:8]}"
+        print(line)
 
         # 1. Approval on the current head.
         rows = sh(["gh", "api", "--paginate", f"repos/{repo}/pulls/{a.pr}/reviews?per_page=100",
@@ -160,15 +185,18 @@ def main():
             say("PASS", 1, "approval", f"{a.reviewer} APPROVED the head {head[:8]}")
 
         # 2. Checks on the head, and required checks that never reported.
-        required = set()
-        rules = sh(["gh", "api", f"repos/{repo}/rules/branches/{base}"], clone, "gh api rules", ok_404=True)
-        for rule in json.loads(rules) if rules else []:
-            for c in (rule.get("parameters") or {}).get("required_status_checks") or []:
-                if c.get("context"):
-                    required.add(c["context"])
-        classic = sh(["gh", "api", f"repos/{repo}/branches/{base}/protection/required_status_checks",
-                      "--jq", ".contexts[]"], clone, "gh api protection", ok_404=True)
-        required.update(x for x in (classic or "").splitlines() if x)
+        required, ruleset_ids = set(), set()
+        for branch in sorted({base, trunk}):
+            rules = sh(["gh", "api", f"repos/{repo}/rules/branches/{branch}"], clone, "gh api rules", ok_404=True)
+            for rule in json.loads(rules) if rules else []:
+                if branch == trunk and rule.get("ruleset_id"):
+                    ruleset_ids.add(rule["ruleset_id"])
+                for c in (rule.get("parameters") or {}).get("required_status_checks") or []:
+                    if c.get("context"):
+                        required.add(c["context"])
+            classic = sh(["gh", "api", f"repos/{repo}/branches/{branch}/protection/required_status_checks",
+                          "--jq", ".contexts[]"], clone, "gh api protection", ok_404=True)
+            required.update(x for x in (classic or "").splitlines() if x)
         groups = {}
         for c in pr.get("statusCheckRollup") or []:
             name = c.get("name") or c.get("context") or "?"
@@ -180,7 +208,8 @@ def main():
             elif not (any(s in PASS_STATES for s in states) and all(s in PASS_STATES or s == "CANCELLED" for s in states)):
                 failing.append(f"{name}={'/'.join(sorted(set(states)))}")
         missing = sorted(required - set(groups))
-        req = f"required: {', '.join(sorted(required))}" if required else f"no required checks on {base}"
+        req = f"required: {', '.join(sorted(required))}" if required else \
+            f"no required checks on {base}" + (f" or {trunk}" if trunk != base else "")
         if failing or pending or missing:
             parts = []
             if failing:
@@ -223,6 +252,24 @@ def main():
             say("FAIL", 4, "merge", f"mergeStateStatus {mss} ({hints.get(mss, 'not CLEAN')})")
         else:
             say("PASS", 4, "merge", "open, CLEAN, auto-merge off")
+        # Protection of the branch this merges into: classic branch protection or rulesets.
+        classic = sh(["gh", "api", f"repos/{repo}/branches/{trunk}/protection", "--jq", ".enforce_admins.enabled"],
+                     clone, "gh api protection", ok_404=True)
+        bypass = []
+        if classic is not None and classic.strip() != "true" and perm == "ADMIN":
+            bypass.append("classic branch protection (admins are not included)")
+        for rid in sorted(ruleset_ids):
+            rs = sh(["gh", "api", f"repos/{repo}/rulesets/{rid}", "--jq", ".name + \"\\t\" + (.current_user_can_bypass // \"\")"],
+                    clone, "gh api ruleset", ok_404=True)
+            name, _, can = (rs or "").strip().partition("\t")
+            if can and can != "never":
+                bypass.append(f"ruleset {name!r} (bypass: {can})")
+        if classic is None and not ruleset_ids:
+            say("WARN", 4, "protection", f"{trunk} has no branch protection and no ruleset: nothing but this gate "
+                "stops a merge; hold to the agreed policy")
+        elif bypass:
+            say("WARN", 4, "protection", f"your account can bypass {', '.join(bypass)}: GitHub will not stop a merge "
+                "that fails them, so this gate is the only check; never use the bypass")
 
         # 5. Own verification covers the head.
         v = a.verified_sha
@@ -291,7 +338,17 @@ def main():
             else:
                 say("PASS", 7, "base", f"{base} moved ({len(moved)} file(s)) outside this pull request's areas "
                     f"({', '.join(areas) or 'none'})")
-        r = subprocess.run([sys.executable, os.path.join(HERE, "migration-check.py"), clone, f"origin/{base}", head],
+        if trunk != base:
+            mbt = git(clone, "merge-base", head, f"origin/{trunk}").strip()
+            moved = [f for f in git(clone, "diff", "--name-only", mbt, trunk_tip).splitlines() if f and not is_doc(f)]
+            hit = [f for f in moved if any(f == ar or f.startswith(ar + "/") for ar in areas)]
+            if hit:
+                say("FAIL", 7, "trunk", f"{trunk} changed {len(hit)} file(s) in this pull request's areas since the "
+                    f"stack branched ({', '.join(hit[:5])}{' …' if len(hit) > 5 else ''}): the agent rebases its "
+                    "stack on the trunk, then wait for CI and fresh approvals")
+            else:
+                say("PASS", 7, "trunk", f"{trunk} moved ({len(moved)} file(s)) outside this pull request's areas")
+        r = subprocess.run([sys.executable, os.path.join(HERE, "migration-check.py"), clone, f"origin/{trunk}", head],
                            capture_output=True, text=True)
         if r.returncode == 2:
             print(r.stderr.strip(), file=sys.stderr)

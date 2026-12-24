@@ -49,11 +49,11 @@ READMEs are for users; this file is for developing the plugins. Do not repeat co
 ```yaml
 ---
 name: skill-name
-description: What the skill does and the phrases or errors that should trigger it.
+description: What the skill does, then the kinds of request and the errors that should trigger it.
 ---
 ```
 
-Skill names are lowercase with hyphens and do not repeat the plugin name. Only each plugin's `setup` skill is a slash command (`/<plugin>:setup`, `user-invocable: true`); every other skill sets `user-invocable: false` in its frontmatter and is started by Claude from its description, so descriptions must name the phrases and errors that should trigger it. Set the key explicitly in every new skill. Descriptions must be specific about triggers. Put long tables and verbatim formats in `references/` and link them from SKILL.md.
+Skill names are lowercase with hyphens and do not repeat the plugin name. Only each plugin's `setup` skill is a slash command (`/<plugin>:setup`, `user-invocable: true`); every other skill sets `user-invocable: false` in its frontmatter and is started by Claude from its description. Set the key explicitly in every new skill. A description says what the skill does, then the kinds of request and the exact error strings that should start it. Name each kind of request once instead of listing similar phrases, and put the most important triggers first: Claude Code cuts long descriptions in its skill list. Put long tables and verbatim formats in `references/` and link them from SKILL.md.
 
 ## MCP server integration
 
@@ -70,7 +70,7 @@ Skill names are lowercase with hyphens and do not repeat the plugin name. Only e
 
 - npm package `@myspec/mcp-server`, bin `myspec-mcp`. `latest` is the stable release; `next` is a prerelease from every merge to main. Requires Node 22+.
 - Skills and READMEs target the production MySpec platform only (`auth.myspec.dev`, `app.myspec.dev`). Do not document dev or staging environments, `--user-auth-url`, or `MYSPEC_USER_AUTH_URL` in any skill, reference or README.
-- CLI: `serve` (default), `auth login [--org <slug>] [--paste]` (alias `login`), `auth logout` (alias `logout`; keeps a file-based `apiToken`), `auth status` (non-interactive; exit 2 when signed out), `reverse --root <dir>`, `--version`. `latest` is 1.1.2 (45 tools).
+- CLI: `serve` (default), `auth login [--org <slug>] [--paste]` (alias `login`), `auth logout` (alias `logout`; keeps a file-based `apiToken`), `auth status` (non-interactive; exit 2 when signed out), `reverse --root <dir>`, `--version`. Which release added which tools, and the current `latest`: `plugins/myspec-mcp/skills/implement/references/mcp-tools.md`.
 - Environment: `MYSPEC_API_TOKEN` (0.3.0+), `MYSPEC_DOWNLOAD_ROOT`, `MYSPEC_ACCESS_TOKEN` (`reverse` only).
 - State: `~/.myspec/settings.json` (non-secret), `~/.myspec/oauth_creds.json` (mode 0600).
 - Spec file paths on the platform are rooted at `specs/` or `openspec/` with at most three directory levels below the root. `download_spec_file` mirrors them under `.specs/` locally.
@@ -91,7 +91,7 @@ python3 -m json.tool plugins/myspec-mcp/.mcp.json
 claude plugin validate --strict .
 claude plugin validate --strict plugins/myspec-mcp
 claude plugin validate --strict plugins/myspec-factory
-python3 -m unittest discover -s tests/myspec-factory -v   # registry.py, through its command line
+python3 -m unittest discover -s tests/myspec-factory -v   # registry.py, tasks-mark.py and the watch scripts
 ```
 
 `claude plugin validate` does not inspect `output-styles/`; check those by activating the style in a headless probe (`--settings` does not apply it; use `.claude/settings.local.json` in a scratch repo).
@@ -122,7 +122,7 @@ How the manager and its team of agents behave lives in the output style and the 
 - The output style is never `force-for-plugin` (users opt in) and is always referenced as `myspec-factory:Software Factory Manager`; the bare name does not resolve.
 - Safety rules every skill keeps: auto-merge is never enabled in any form (per-pull-request Auto-fix is fine; it never merges); merges happen only under the run `policy` or by the user, through the ready-to-merge gate (`integrate` §3); no agent starts and nothing is assigned until the spec gate passes; the manager is the only writer of `tasks.md` and of task statuses (`set_task_status`; agents never change one); every question to the user goes through `AskUserQuestion`.
 - One source of truth per topic; other files point to it instead of restating it: task grouping and weights (`dispatch` §0), team size, division and rebalancing (`dispatch` §0b), replacing an agent (`dispatch`, Replacing an agent), agent paths and cloud mechanics (`dispatch/references/cloud-vs-local.md`), the agent brief and assignment message (`dispatch/references/worker-brief.md`), the registry (`dispatch/references/session-registry.md`), agent model and effort (`dispatch/references/model-and-effort.md`), the factory board (the `board` skill).
-- The team model: a fixed team (`policy.team_size`) of long-lived, named agent sessions whose session title is the agent's name (never the AI-generated one), one assignment (group, branch, pull request) at a time, at most one pull request in review and one group in progress per agent; the manager keeps the queues and sends each next assignment through the doorbell channel (`claude -p … --cloud <id>`; `SendMessage` only for local `claude --bg` agents). Agent-tool subagents are never team agents. Only an assignment message from the manager adds tasks to an agent's work (the authority rule in `protocol.md` and `worker-brief.md`).
+- The team model: a fixed team (`policy.team_size`) of long-lived, named agent sessions whose session title is the agent's name (never the AI-generated one), one assignment (group, branch, pull request) in progress at a time and at most three open per agent, the next stacked on the agent's own unmerged pull request only when it builds on it (a native GitHub stack, merged as one unit with `gh stack merge` after `gate.py` passes on each of its pull requests); the manager keeps the queues and sends each next assignment through the doorbell channel (`claude -p … --cloud <id>`; `SendMessage` only for local `claude --bg` agents). Agent-tool subagents are never team agents. Only an assignment message from the manager adds tasks to an agent's work (the authority rule in `protocol.md` and `worker-brief.md`).
 - Cross-skill contracts that change together: pull-request titles `task N1, N2, …:`, `task N:` (matched by `pr-watch.sh` and `integrate`; `lane L:` is read only for 1.x pull requests); agent names and session titles (`<name> (a<k>)`, `.r2` for a replacement; `registry.py`'s `NAMES` and `name` subcommand, `dispatch` §3a, the shift prompt, the board's `name`/`agent_title`); the agent brief's first line `factory <bundle> agent <name> (a<k>)` and the assignment message's first line `Software Factory Manager: assignment a<k>-<n> for <name>: …`; agent worker ids `w:a<k>` (`.r2` for a replacement session) and assignment ids `a<k>-<n>` (`registry.py`, the board protocol and template, the brief); the registry's `team` layout (`registry.py`, `session-registry.md`); the `assign` message kind (`protocol.md`, `sample-calls.md`, the brief, the template); the `## Factory report` format (brief, `integrate`); the board's database layout (`board` skill `references/protocol.md`, `references/sample-calls.md`, `templates/factory-board.html`, and the brief's `## Factory board` section); the `HOLD:` first line and the brief's `## Release hold` and `## Stacked on PR #<p>` sections (`worker-brief.md`, `integrate` §3, `gate.py`, and the authority exception in `protocol.md`); the model and effort ladder (`model-and-effort.md`, `registry.py`'s `LADDER`, and the shift prompt in `shift` step 4, which restates it because a routine has no plugin); `sonnet` never runs above `medium` effort.
 - Registry state, including the team, assignments, queues, the board link, run key and worker keys, is written through `skills/dispatch/scripts/registry.py`, never by hand; board data is written with `ArtifactData` as the `board` skill shows. Stream token URLs are never stored anywhere; keep `registry.py`'s refusal of them.
 - Monitors use the tested scripts in `skills/watch/scripts/`; skills never describe hand-written loops. A script prints `github-unreachable` for a failed GitHub call, and skills treat it as unknown state. Test script changes against a real repository before committing (`bash -n`, then a run against a merged pull request and a finished merge commit; `team-watch.sh` with one merged and one open pull request and `--tick 1`, checking no `pr-watch.sh` is left running after it is killed).
@@ -135,7 +135,7 @@ How the manager and its team of agents behave lives in the output style and the 
 
 ## Writing style for skills
 
-- Instructions are for Claude: imperative, ordered steps, explicit stop conditions.
+- Instructions are for Claude: imperative, with explicit stop conditions. State the goal, the constraints and how to check the result. Use ordered steps and exact commands only where the order or the command matters (sign-in, merges, writes with `expected_version`, cloud session commands).
 - Interactive commands (browser login, long-running bridges) are handed to the user, not run in a foreground Bash call.
 - Never instruct Claude to force a write by omitting `expected_version`.
 - A skill writes to a target repository's `CLAUDE.md` or `AGENTS.md` only inside its own plugin's block: `<!-- <plugin name>:start -->` … `<!-- <plugin name>:end -->`, one `- Key: value` line, no heading. It never writes inside another plugin's block or outside its markers, replaces its block in place, and writes and commits only with the user's agreement.

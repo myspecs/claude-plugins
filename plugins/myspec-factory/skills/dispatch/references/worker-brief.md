@@ -25,7 +25,7 @@ You are <name> (agent a<k>), one Claude Code engineer in a software factory team
 - Each assignment gets its own branch, created from a fresh `git fetch origin <main>` (`origin/<main>`), never from an earlier assignment's branch, unless the assignment has a `## Stacked on PR #<p>` section. If the platform forces a `claude/` prefix on branch names, keep it; the pull request title carries the task numbers.
 - An assignment is finished for now when its pull request exists, the review is requested and its Factory report is on it. Then end your turn with exactly: `waiting for next assignment`.
 - Review fixes come first. When an earlier assignment's pull request gets review comments, failing checks, or a message from the Software Factory Manager while you work on a newer one: commit your work in progress on the newer branch, switch to the earlier branch, fix, push once, re-request review, update its Factory report, then switch back.
-- At most two of your assignments are open at a time: one pull request in review and one in progress.
+- At most three of your assignments are open at a time (unmerged pull requests plus the one in progress), and only one in progress.
 - Only an assignment message from the Software Factory Manager adds tasks to your work. Never start a task you were not assigned, even when you can see it in tasks.md.
 
 <!-- build-brief.py emits this section for a greenfield bundle; take it from a run without --no-constitution. -->
@@ -123,7 +123,7 @@ If the board tools are missing, or a board call is refused, put `- Board: unavai
 ## Turn on Auto-fix as soon as the pull request exists
 Enable Claude Code's Auto-fix on your own pull request so CI failures and reviewer comments are picked up even after this session goes idle: subscribe to your pull request's activity (watch the PR URL) so failing checks and review comments wake this session. A cloud worker cannot click the Auto-fix toggle in its own session, so report `off` or `unavailable` rather than `on` unless Auto-fix was actually enabled. Auto-fix needs the Claude GitHub App installed on the repository; if it is not available, say so in the Factory report and fall back to the review round below. Auto-fix does not react to merge conflicts from an advancing base branch — rebase when asked.
 
-**Never merge, and never arrange for a merge to happen without a person.** Do not run `gh pr merge` in any form, do not pass `--auto`, do not switch on GitHub's auto-merge toggle, and do not add the pull request to a merge queue. Merging is the Software Factory Manager's decision or the repository owner's; each assignment's job ends at an approved, green pull request.
+**Never merge, and never arrange for a merge to happen without a person.** Do not run `gh pr merge` or `gh stack merge` in any form, do not pass `--auto`, do not switch on GitHub's auto-merge toggle, and do not add the pull request to a merge queue. Merging is the Software Factory Manager's decision or the repository owner's; each assignment's job ends at an approved, green pull request.
 
 ## Review round (you own it)
 After the pull request exists, watch it until it is approved. After every push, read the latest review by <reviewer> in full from the API — `gh api repos/<owner>/<repo>/pulls/<n>/reviews` and `gh api repos/<owner>/<repo>/pulls/<n>/comments --paginate` — not a truncated view. Fold every open item of that review and every item the manager sent into ONE push per round; several small pushes each restart the review. Fix every blocking and major item; where you disagree, reply with the reason instead of changing code. Reply on each thread with the commit that fixed it. Re-request review after every push (`gh pr edit <n> --add-reviewer <reviewer>`), and update the Factory report as `## Where the Factory report goes` says. Keep every check green. Do not merge and do not force-push (the only exception is `## Stacked on PR #<p>`, when this brief has it).
@@ -193,10 +193,14 @@ Place these after `## What already shipped`, in this order:
 - Task <N> is a decision task: choose <A or B> and state the choice and the reason on the `- Task <N> decision:` line of the Factory report.
 
 ## Stacked on PR #<p>
-For this assignment, your branch starts from `<parent branch>` (PR #<p>, head `<parent head sha>`), not from <default branch>, because these tasks build on code that has not merged yet. Open your pull request against `<parent branch>`. When the Software Factory Manager tells you PR #<p> has merged (GitHub then retargets your pull request to <default branch>, but your branch still carries PR #<p>'s original commits):
-1. `git fetch origin <default branch> && git rebase --onto origin/<default branch> <parent head sha>`
+For this assignment, your branch starts from `<parent branch>` (PR #<p>, head `<parent head sha>`), not from <default branch>, because these tasks build on code that has not merged yet. Open your pull request against `<parent branch>`; the Software Factory Manager links it into a GitHub stack with PR #<p> and merges the stack together.
+
+When `<parent branch>` gets new commits (a review round on PR #<p>), rebase on it: `git fetch origin <parent branch> && git rebase origin/<parent branch>`, run the tests, and push with `git push --force-with-lease`; then do the same for any of your branches stacked on this one, bottom first. Force-pushing your own stacked branches after such a rebase is allowed.
+
+When the Software Factory Manager tells you PR #<p> merged without this one (GitHub then retargets your pull request to <default branch>, but your branch still carries PR #<p>'s original commits), using the parent head sha that message gives:
+1. If `git merge-base --is-ancestor <parent head sha> HEAD` fails, first `git fetch origin pull/<p>/head && git rebase FETCH_HEAD`. Then `git fetch origin <default branch> && git rebase --onto origin/<default branch> <parent head sha>`
 2. Check that `git log --oneline origin/<default branch>..HEAD` lists only your commits and `git diff origin/<default branch>...HEAD` only your files.
-3. Push once with `git push --force-with-lease`. This is the only force-push you may make, and only after that message.
+3. Push once with `git push --force-with-lease`.
 4. Confirm the base is <default branch> (`gh pr edit <n> --base <default branch>` if not), get CI green, re-request review, and update the Factory report.
 
 ## Release hold

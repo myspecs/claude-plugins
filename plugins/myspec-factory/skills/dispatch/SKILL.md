@@ -48,13 +48,13 @@ This section is the one source of truth for team size, division and rebalancing.
 
 **The manager keeps the queues; agents see one assignment at a time.** An agent's brief carries only its first group; each later group arrives as an assignment message when the agent is free (§5). Queues are a plan, so they can change: a spec change, a failed group, or rebalancing.
 
-**When an agent is free.** An agent is free when its current assignment's pull request is open with the review requested (it may start the next group while the review runs; review fixes come first), or merged. Then:
+**When an agent is free.** An agent is free when you are confident in its current pull request — open, CI green, your verification of its head passed (`verified_sha` is the head) and the review requested; the review may still be running (review fixes come first) — or when it has merged. Then:
 
-1. Its next queued group whose dependencies are all merged, or depend only on this agent's own open pull request (then the assignment carries `## Stacked on PR #<p>`), is its next assignment.
+1. Its next queued group whose dependencies are all merged, or depend only on this agent's own open pull requests, is its next assignment. Stack it on the agent's open pull request only when it builds on it (depends on it or touches the same files): the assignment carries `## Stacked on PR #<p>`, and integrate links the two into a native GitHub stack. Otherwise it starts from the default branch, so it can merge on its own.
 2. Nothing ready in its queue: **rebalance**. Take the heaviest group that is ready and not started from the queue of the agent with the highest remaining load, provided the free agent's rung is at least that group's rung: `registry.py … move --group <tasks> --to a<k>`, then assign it. Log the move in `factory-run.md` and update both agents' board cards.
 3. Nothing ready anywhere (everything left waits on another agent's unmerged pull request, or the milestone is done): the agent stays idle (`registry.py … agent --agent a<k> status=idle`). It costs nothing while idle; the next merge or the milestone gate wakes it with an assignment.
 
-At most two assignments are open per agent: one pull request in review and one group in progress. Never give a free agent a group that another agent's in-flight assignment shares a file with; §0 already puts such tasks in one group.
+At most three assignments are open per agent (unmerged pull requests plus the group in progress), and only one of them in progress. Never give a free agent a group that another agent's in-flight assignment shares a file with; §0 already puts such tasks in one group.
 
 ## 1. The agent brief and the assignment message
 

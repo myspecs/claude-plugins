@@ -81,8 +81,8 @@ On every later refresh (a merge, an idle agent, a spec change), re-derive the ta
 
 ## Spec gate blockers (nothing is assigned until every item is resolved)
 - Tasks needing a split or clarification
-- Dependency cycles or unknown requirement ids (send to the `myspec-mcp:analyze` skill)
-- Missing documents, a spec session still running, `TBD`/placeholder text, open questions, CRITICAL or HIGH analyze findings
+- Duplicate ids, unknown requirement ids, a functional requirement without a task, or a dependency cycle (`check_spec_integrity` on the bundle; `incomplete` or `not-applicable` leaves these to the `myspec-mcp:analyze` skill)
+- Missing documents, a spec session still running, `TBD`/placeholder text, open questions (including open review threads on the bundle's files: `list_project_comments` with `status: open`), CRITICAL or HIGH analyze findings
 ```
 
 Fill `Rung` from the ladder in the `dispatch` skill's `references/model-and-effort.md`, with a short reason for any agent not on `opus`/`medium`. `Now` is the agent's open assignment (`a1-2: tasks 4, 5`), or `idle`. State the cost before the manager starts the team: number of agents, each queue's weight, model and effort, and that parallel sessions share and multiply rate-limit consumption.
