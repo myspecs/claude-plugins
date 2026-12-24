@@ -89,7 +89,8 @@ At every loop step (before an integrate or assignment step), on every `board-tic
 
 Doorbell (sample-calls.md § Doorbell). This is the rule in full; other files summarise it and point here:
 
-- A cloud agent: `claude -p "$(cat <file>)" --cloud <session_id>` only. It wakes an idle session too (checked 2026-11-06). Never `SendMessage`: in a factory run (2026-09) a `SendMessage` to a cloud session left it waiting on a human until the owner opened the session, while `claude -p … --cloud` reached the same sessions without that problem.
+- A cloud agent: `claude -p "$(cat <file>)" --cloud <session_id>`. It wakes an idle session too (checked 2026-11-06). Never `SendMessage`: in a factory run (2026-09) a `SendMessage` to a cloud session left it waiting on a human until the owner opened the session, while `claude -p … --cloud` reached the same sessions without that problem.
+- The exception for a cloud agent whose direct line is on: an `answer` that is not an owner decision, a `relay` or a `note` may be rung with `send_message` of `mcp__claude-code-remote__*` (a different tool from `SendMessage`; the dispatch skill's `references/cloud-agent-tools.md` § Talk to an agent directly). `assign`, `decision` and `steer` entries never.
 - A local `claude --bg` agent: `SendMessage` to its `agent_name` from `ListAgents`.
 - Put the whole instruction in the doorbell, not only a pointer: the entry's text, what to do now, the commands it needs, and where to answer (an `ack` on the board, the pull request). Agents often act on the doorbell without opening the board; the board entry stays the durable record. For an `assign` entry the doorbell is the whole assignment message.
 - Write the message to a file in the scratchpad and pass it as `"$(cat <file>)"`, never inline: messages quote commands (a rebase, a lease-protected push) that a permission hook may block when they appear in the command line itself.
