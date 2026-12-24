@@ -35,7 +35,7 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
         give the agent its next assignment (one pull request): appends it with status running, removes
         the group from the agent's queue, sets the agent running, prints the assignment id (a1-2)
   registry.py set --file F --assignment SEL key=value ...
-        keys: status, pr (int), branch, title, autofix, verified_sha, merge_sha, hold_until, stacked_on;
+        keys: status, pr (int), branch, title, autofix, verified_sha, check_sha, merge_sha, hold_until, stacked_on;
               value null -> null
   registry.py note --file F (--agent SEL | --assignment SEL) "text"   appends "; [HH:MMZ] text" to notes
   registry.py artifact --file F --url https://claude.ai/... --published-at ISO [--run-key K]
@@ -58,8 +58,15 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
         replaces `stream` (last_seq null); the old one moves to `stream_history` (revoked_at set when given)
   registry.py stream-seq --file F N                      sets stream.last_seq only when N is greater
   registry.py policy --file F key=value ...              true/false -> bool, digits -> int, [..] -> JSON list
+        also saves the run rules (not team_size) in .specs/factory-policy.json, the repository's last answers
+  registry.py policy-defaults --file F                   print those last answers as key=value lines, for the
+        next run to confirm; exit 1 when there are none. F need not exist yet
+  registry.py init --file F [--project-id P]             create the registry, or set its project id
   registry.py contract --file F key "text"               sets contract_notes[key]
   registry.py log --run-log .specs/<bundle>/factory-run.md "text"   appends "- <ISO now> text"
+
+A missing registry is created by init, policy, contract, artifact, stream and add-agent (with a note on
+stderr) when F is .specs/<bundle>/factory-sessions.json; `name` treats it as empty.
 
 Agent SEL: a slot (a1: its live session), the agent's name (Ada, any case), a worker id (w:a1, w:a1.r2), a session id (session_...,
 cse_...), an index as shown by `show` (0-based), or `last`.
@@ -87,8 +94,14 @@ AGENT_KEYS = ("status", "session_id", "url", "path", "agent_name", "cloud_title"
 NAMES = ("Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis", "Margaret", "Ken", "Radia", "Edsger",
          "Frances", "Donald", "Katherine", "John", "Hedy", "Tim", "Annie", "Guido", "Jean", "Bjarne")
 NAME_RE = re.compile(r"^[A-Z][A-Za-z]{1,19}$")
-SET_KEYS = ("status", "pr", "branch", "title", "autofix", "verified_sha", "merge_sha", "hold_until",
-            "stacked_on")
+SET_KEYS = ("status", "pr", "branch", "title", "autofix", "verified_sha", "check_sha", "merge_sha",
+            "hold_until", "stacked_on")
+# Run rules with a fixed set of values, and the ones the next run in the repository starts from.
+POLICY_VALUES = {"ci": ("required", "ignored"), "run_mode": ("standard", "light"),
+                 "local_work": ("allowed", "read-only"), "small_fixes": ("same-pr", "separate"),
+                 "cloud_dispatch": ("allowed", "not-allowed"), "minor_defaults": ("owner", "manager"),
+                 "autonomy": ("ask-each", "merge-on-gate", "full")}
+POLICY_SAVED = tuple(POLICY_VALUES) + ("reviewer", "merge_method")
 LADDER = (("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh"))
 AGENT_RE = re.compile(r"^a[1-9][0-9]*$")
 
@@ -114,11 +127,19 @@ def guard(*values):
             guard(*v.keys(), *v.values())
 
 
-def load(path):
+def is_registry_path(path):
+    parts = os.path.abspath(path).split(os.sep)
+    return len(parts) > 3 and parts[-1] == "factory-sessions.json" and parts[-3] == ".specs"
+
+
+def load(path, create=False):
     if not path:
         die("--file is required (.specs/<bundle>/factory-sessions.json)", 2)
     if not os.path.exists(path):
-        die(f"{path} does not exist; create it with {{\"project_id\": ..., \"bundle\": ..., \"team\": []}}")
+        if create and is_registry_path(path):
+            print(f"registry: note: {path} did not exist; starting a new one", file=sys.stderr)
+            return {"project_id": None, "bundle": os.path.basename(os.path.dirname(os.path.abspath(path))), "team": []}
+        die(f"{path} does not exist; create it with `init --file .specs/<bundle>/factory-sessions.json`")
     try:
         with open(path) as f:
             data = json.load(f)
@@ -381,7 +402,7 @@ def check_rung(a):
 
 
 def cmd_add_agent(a):
-    data = load(a.file)
+    data = load(a.file, create=True)
     if not AGENT_RE.match(a.agent):
         die("--agent must be a1, a2, ... (the team slot)", 2)
     check_rung(a)
@@ -429,7 +450,7 @@ def cmd_add_agent(a):
 
 
 def cmd_name(a):
-    data = load(a.file)
+    data = load(a.file) if a.file and os.path.exists(a.file) else {"team": []}
     if not AGENT_RE.match(a.agent):
         die("--agent must be a1, a2, ... (the team slot)", 2)
     team = team_of(data)
@@ -522,7 +543,7 @@ def cmd_assign(a):
     asg = {
         "id": f"{e.get('agent')}-{n}", "seq": seq, "tasks": group, "title": a.title, "branch": a.branch,
         "assigned_at": a.assigned_at or now_iso(), "status": "running", "pr": None, "autofix": "unknown",
-        "verified_sha": None, "merge_sha": None, "hold_until": None, "stacked_on": None, "notes": a.notes or "",
+        "verified_sha": None, "check_sha": None, "merge_sha": None, "hold_until": None, "stacked_on": None, "notes": a.notes or "",
     }
     guard(asg)
     queue = e.setdefault("queue", [])
@@ -578,7 +599,7 @@ def cmd_note(a):
 
 
 def cmd_stream(a):
-    data = load(a.file)
+    data = load(a.file, create=True)
     guard(a.token_id, a.prefix, a.expires_at, a.event_types, a.revoked_at)
     old = data.get("stream")
     if old:
@@ -610,17 +631,60 @@ def cmd_stream_seq(a):
 
 
 def cmd_policy(a):
-    data = load(a.file)
+    data = load(a.file, create=True)
     pol = data.setdefault("policy", {})
     for k, v in pairs(a.pairs):
         guard(k, v)
+        if k in POLICY_VALUES and v not in POLICY_VALUES[k]:
+            die(f"policy {k} must be one of {', '.join(POLICY_VALUES[k])}, got {v!r}", 2)
         pol[k] = parse_scalar(v, policy=True)
         print(f"policy.{k}={json.dumps(pol[k])}")
     save(a.file, data)
+    if is_registry_path(a.file):
+        path = shared_policy_path(a.file)
+        saved = read_shared_policy(path)
+        saved.update({k: pol[k] for k in POLICY_SAVED if k in pol})
+        save(path, saved)
+
+
+def shared_policy_path(registry_file):
+    # .specs/<bundle>/factory-sessions.json -> .specs/factory-policy.json
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(registry_file))), "factory-policy.json")
+
+
+def read_shared_policy(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path) as f:
+            saved = json.load(f)
+    except (OSError, ValueError) as e:
+        die(f"cannot read {path}: {e}")
+    return saved if isinstance(saved, dict) else {}
+
+
+def cmd_policy_defaults(a):
+    if not a.file:
+        die("--file is required (.specs/<bundle>/factory-sessions.json)", 2)
+    saved = read_shared_policy(shared_policy_path(a.file))
+    if not saved:
+        die("no run rules saved for this repository yet; ask for all of them")
+    for k in POLICY_SAVED:
+        if k in saved:
+            print(f"{k}={saved[k]}")
+
+
+def cmd_init(a):
+    data = load(a.file, create=True)
+    if a.project_id:
+        guard(a.project_id)
+        data["project_id"] = a.project_id
+    save(a.file, data)
+    print(f"registry {a.file} bundle={data.get('bundle')} project_id={data.get('project_id')}")
 
 
 def cmd_contract(a):
-    data = load(a.file)
+    data = load(a.file, create=True)
     guard(a.key, a.text)
     data.setdefault("contract_notes", {})[a.key] = a.text
     save(a.file, data)
@@ -628,7 +692,7 @@ def cmd_contract(a):
 
 
 def cmd_artifact(a):
-    data = load(a.file)
+    data = load(a.file, create=True)
     guard(a.url, a.published_at, a.run_key)
     if not a.url.startswith("https://claude.ai/"):
         die("--url must be the board's claude.ai artifact URL", 2)
@@ -860,6 +924,13 @@ def main():
     s.add_argument("pairs", nargs="+", metavar="key=value")
     s.set_defaults(fn=cmd_policy)
 
+    s = sub.add_parser("policy-defaults", parents=[common])
+    s.set_defaults(fn=cmd_policy_defaults)
+
+    s = sub.add_parser("init", parents=[common])
+    s.add_argument("--project-id")
+    s.set_defaults(fn=cmd_init)
+
     s = sub.add_parser("contract", parents=[common])
     s.add_argument("key")
     s.add_argument("text")
@@ -899,7 +970,8 @@ def main():
         a.fn(a)
 
 
-READ_ONLY = ("show", "board", "whois", "new-key", "name", "log")
+READ_ONLY = ("show", "board", "whois", "new-key", "name", "log", "policy-defaults")
+CREATES = ("init", "policy", "contract", "artifact", "stream", "add-agent")
 
 
 @contextlib.contextmanager
@@ -907,6 +979,8 @@ def registry_lock(a):
     """Serialise every command that writes the registry: load -> change -> save runs under an exclusive
     lock on a sidecar file, so agents recorded in parallel never overwrite each other."""
     path = getattr(a, "file", None)
+    if path and a.cmd in CREATES and is_registry_path(path):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if a.cmd in READ_ONLY or not path or not os.path.isdir(os.path.dirname(os.path.abspath(path))):
         yield
         return

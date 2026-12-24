@@ -76,7 +76,7 @@ Not on other watch lines, not again within 10 minutes for the same agent, and ne
 1. `list_events({ session_id: "<session_id>", limit: 10 })` returns the newest events. All events of a page share one size budget, so a lower `limit` shows each event in fuller form and does not make the read cheaper; use 1 or 2 only to read one long message, such as the final report.
 2. When its parameters include `kinds`, filter: `kinds: ["result"], limit: 100` for how the last turn ended, `kinds: ["user", "assistant", "result"], limit: 100` for the conversation. The filter runs after the page is read, so a page can come back empty while older events remain.
 3. Keep the last id of the page (`last <id>` in the closing `[more pages …]` line) and pass it as `after_id` at the next look, to read only what is new. `before_id` with the first id goes further back; do that only for a specific question.
-4. For more than two pages, give the question and the session id to a read-only subagent with an explicit `model` (`model-and-effort.md` § Manager subagents) and take back its short answer.
+4. When you only need how it ended (the last message and the last test result), or for more than two pages, give the question and the session id to a read-only subagent with an explicit `model` (`model-and-effort.md` § Manager subagents) and take back its short answer: the transcript then stays out of your context.
 
 | The newest events show | Then |
 |---|---|

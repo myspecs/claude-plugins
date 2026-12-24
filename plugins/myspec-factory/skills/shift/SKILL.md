@@ -15,7 +15,8 @@ A shift is one pass of the manager loop run by a cloud routine with no human pre
 3. `gh` authentication and `claude --cloud` inside the routine's session are not guaranteed. The prompt checks both and stops with a report when either is missing; the first manual run must confirm them.
 4. The GitHub App grants the routine's session push and pull-request rights on the repository.
 5. A merge policy the user is willing to apply unattended: `squash` (merge green pull requests by squash inside the current milestone, never past a milestone boundary, never with failing or missing required checks) or `report only` (verify and report; merges wait for a human). The prompt carries the choice.
-6. Caps: team size (default 2 for unattended), stop after two consecutive failures, minimum cadence one hour (cron in UTC; `*/30 * * * *` is rejected).
+6. CI and a reviewer that work. A shift merges only on green required checks and the reviewer's approval; with `policy.ci: ignored` or `policy.reviewer: manager`, offer only `report only`, because nobody is there to run and judge the checks by hand.
+7. Caps: team size (default 2 for unattended), stop after two consecutive failures, minimum cadence one hour (cron in UTC; `*/30 * * * *` is rejected).
 
 A shift runs without a factory board (the `board` skill): a routine cannot keep the board's comment watch between runs, so its agent briefs carry no `## Factory board` section and its agents report through pull requests only. The repository's board, if the interactive manager has one, is left as it is.
 

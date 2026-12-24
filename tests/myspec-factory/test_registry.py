@@ -43,6 +43,30 @@ class RegistryTest(unittest.TestCase):
                             f"session_{agent}_{len(self.data()['team'])}", "--url", "u",
                             "--started-at", "2026-11-06T10:00:00Z", *extra)
 
+    # run rules and a missing registry
+    def test_policy_creates_the_registry_and_keeps_rules_for_the_next_run(self):
+        self.file = os.path.join(self.tmp.name, ".specs", "new", "factory-sessions.json")
+        self.assertEqual(self.run_cmd("policy-defaults", ok=False).returncode, 1)
+        self.run_cmd("policy", "ci=ignored", "reviewer=manager", "team_size=3")
+        self.assertEqual((self.data()["bundle"], self.data()["policy"]["ci"]), ("new", "ignored"))
+        self.file = os.path.join(self.tmp.name, ".specs", "next", "factory-sessions.json")
+        self.assertEqual(self.run_cmd("policy-defaults").stdout.split(), ["ci=ignored", "reviewer=manager"])
+        self.assertFalse(os.path.exists(self.file))
+
+    def test_policy_refuses_unknown_values(self):
+        self.assertEqual(self.run_cmd("policy", "ci=off", ok=False).returncode, 2)
+        self.assertNotIn("policy", self.data())
+
+    def test_missing_registry(self):
+        self.file = os.path.join(self.tmp.name, ".specs", "new", "factory-sessions.json")
+        self.assertEqual(self.run_cmd("show", ok=False).returncode, 1)
+        self.assertEqual(self.run_cmd("name", "--agent", "a1").stdout.split("\t")[0], "Ada")
+        self.assertFalse(os.path.exists(self.file))
+        self.run_cmd("init", "--project-id", "p1")
+        self.assertEqual(self.data(), {"project_id": "p1", "bundle": "new", "team": []})
+        self.file = os.path.join(self.tmp.name, "elsewhere", "x.json")
+        self.assertEqual(self.run_cmd("init", ok=False).returncode, 1)
+
     # names
     def test_default_name_follows_the_slot(self):
         self.assertEqual(self.run_cmd("name", "--agent", "a3").stdout.split("\t")[0], "Grace")

@@ -4,12 +4,12 @@
 # One Monitor instead of one per pull request plus a board-tick Monitor means one expiry notice
 # per 30-minute window for the whole team, and that expiry doubles as a board tick.
 #
-# Usage: team-watch.sh <repo-clone-dir> [--reviewer <login>] [--rerequest] [--interval <seconds>]
+# Usage: team-watch.sh <repo-clone-dir> [--reviewer <login>] [--rerequest] [--ci-ignored] [--interval <seconds>]
 #                      [--tick <minutes>] [--fresh] "<label>|<title prefix>|<assigned_at>" ...
 #   <label>         how lines are tagged, e.g. "Ada a1-3". Letters, digits, spaces, '.', '-', '(' and ')'.
 #   <title prefix>  as for pr-watch.sh, e.g. "task 30, 31".
 #   <assigned_at>   the assignment's assigned_at from the registry (pr-watch.sh --since).
-#   --reviewer, --rerequest, --interval   passed to every pr-watch.sh.
+#   --reviewer, --rerequest, --ci-ignored, --interval   passed to every pr-watch.sh.
 #   --tick          also print "board-tick" every <minutes> (1-60) while any assignment is watched;
 #                   pass it only when the run has a factory board. Default: no ticks.
 #   --fresh         print every assignment's current state on start. Without it, the last state each
@@ -35,7 +35,7 @@ specs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --reviewer|--interval) pass+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
-    --rerequest) pass+=("$1"); shift ;;
+    --rerequest|--ci-ignored) pass+=("$1"); shift ;;
     --tick) tick=${2:?--tick needs minutes}; shift 2 ;;
     --fresh) fresh=1; shift ;;
     --*) echo "unknown argument: $1"; exit 2 ;;

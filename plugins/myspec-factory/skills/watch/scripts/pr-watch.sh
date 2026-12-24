@@ -7,6 +7,7 @@
 #
 # Usage: pr-watch.sh <repo-clone-dir> "<title prefix>" [--since <ISO-8601 time>] [--interval <seconds>]
 #                    [--reviewer <login>] [--rerequest] [--state <file>] [--parent <pid>]
+#                    [--ci-ignored] [--once [--max-minutes <n>]]
 #   <title prefix>  how the PR title starts, e.g. "task 38", "task 30, 31".
 #                   Letters, digits, spaces and commas only. A PR matches when its title
 #                   starts with the prefix and the next character is not a digit, so
@@ -23,6 +24,14 @@
 #                   the PR, so a deleted branch still shows), not other sessions' branches.
 #   --reviewer      the reviewer's GitHub login (the registry's `policy.reviewer`).
 #                   approved_head then counts that login's reviews only; default: any reviewer.
+#                   `manager` (policy.reviewer when the project has no reviewer) counts as not given,
+#                   and --rerequest then does nothing.
+#   --ci-ignored    policy.ci is `ignored`: leave GitHub's checks out, so no check ever prints a line.
+#                   The line then ends "failing=[] pending=0 ci=ignored".
+#   --once          exit 0 after the first printed change that shows a pull request. Run it as a
+#                   background Bash command: it has no 30-minute window and wakes the manager once.
+#                   With --state <file>, the next run waits for the next change.
+#   --max-minutes   with --once: give up after <n> minutes with a "no-change" line (default 120).
 #   --rerequest     needs --reviewer. When the reviewer has reviewed an older head of an open,
 #                   non-draft PR and has no pending review request, run
 #                   `gh pr edit <n> --add-reviewer <reviewer>` once for the current head.
@@ -41,6 +50,7 @@
 #   <time> re-requested review from <reviewer> on <head8>   -- only with --rerequest
 #   <time> github-unreachable (<what failed>)   -- two polls in a row failed; the state is UNKNOWN, not empty.
 #                                                 Printed once per outage; the next line is a real change only
+#   <time> no-change after <n> minutes           -- only with --once; exits 3. Not a result: look at the agent
 #   <time> done: PR #<n> state=<MERGED|CLOSED>  -- terminal; exits 0. Not repeated by a --state restart:
 #                                                 a terminal state the earlier run printed exits silently
 # Works with macOS bash 3.2.
@@ -56,6 +66,9 @@ reviewer=""
 rerequest=0
 state=""
 parent=""
+ci_ignored=0
+once=0
+max_minutes=120
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) since=${2:?--since needs a time}; shift 2 ;;
@@ -64,6 +77,9 @@ while [ $# -gt 0 ]; do
     --rerequest) rerequest=1; shift ;;
     --state) state=${2:?--state needs a file}; shift 2 ;;
     --parent) parent=${2:?--parent needs a pid}; shift 2 ;;
+    --ci-ignored) ci_ignored=1; shift ;;
+    --once) once=1; shift ;;
+    --max-minutes) max_minutes=${2:?--max-minutes needs a number}; shift 2 ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
 done
@@ -76,8 +92,13 @@ case "$reviewer" in
 esac
 # A malformed interval would make the poll loop spin and burn the GitHub rate limit.
 case "$interval" in ''|*[!0-9]*) echo "--interval must be whole seconds"; exit 2 ;; esac
+case "$max_minutes" in ''|*[!0-9]*) echo "--max-minutes must be whole minutes"; exit 2 ;; esac
 min_interval=${PR_WATCH_MIN_INTERVAL:-10}   # lowered only by the tests
 [ "$interval" -ge "$min_interval" ] || interval=$min_interval
+if [ "$reviewer" = manager ]; then
+  reviewer=""
+  rerequest=0
+fi
 if [ "$rerequest" = 1 ] && [ -z "$reviewer" ]; then
   echo "--rerequest needs --reviewer"; exit 2
 fi
@@ -195,9 +216,11 @@ EOF
     last_review_commit=$(printf '%s\n' "$reviews" | awk -v who="$reviewer" '
       NF == 3 && tolower($1) == tolower(who) && $2 != "PENDING" { c = $3 } END { print c }')
   fi
+  local ci=""
+  if [ "$ci_ignored" = 1 ]; then f_fail="" f_pend=0 ci=" ci=ignored"; fi
   # With a PR, show only its head branch: other claude/* branches belong to other sessions.
   new="$pr_branch@$(printf '%s' "$pr_head" | cut -c1-8) "
-  cur="branches=[${new% }] PR #$pr_num state=$pr_state draft=$pr_draft head=$(printf '%s' "$pr_head" | cut -c1-8) review=$f_review approved_head=$approved failing=[$f_fail] pending=$f_pend"
+  cur="branches=[${new% }] PR #$pr_num state=$pr_state draft=$pr_draft head=$(printf '%s' "$pr_head" | cut -c1-8) review=$f_review approved_head=$approved failing=[$f_fail] pending=$f_pend$ci"
 }
 
 # --rerequest: once per head, when the reviewer reviewed an older head and has no
@@ -246,6 +269,7 @@ if [ -n "$state" ] && [ -f "$state" ]; then
 fi
 fails=0
 printed_terminal=0
+started=$(date +%s)
 while true; do
   if [ -n "$parent" ] && ! kill -0 "$parent" 2>/dev/null; then exit 0; fi
   snap
@@ -271,8 +295,14 @@ while true; do
             echo "$(date -u +%H:%M:%SZ) done: $(printf '%s' "$cur" | grep -oE 'PR #[0-9]+ state=(MERGED|CLOSED)')"
           exit 0 ;;
         *) rerequest_review ;;
-      esac ;;
+      esac
+      # printed_terminal is 1 when this poll printed its line, whatever the state.
+      if [ "$once" = 1 ] && [ "$printed_terminal" = 1 ] && [ -n "$pr_num" ]; then exit 0; fi ;;
   esac
+  if [ "$once" = 1 ] && [ $(($(date +%s) - started)) -ge $((max_minutes * 60)) ]; then
+    echo "$(date -u +%H:%M:%SZ) no-change after $max_minutes minutes"
+    exit 3
+  fi
   if [ -n "$parent" ]; then
     waited=0
     while [ "$waited" -lt "$interval" ]; do

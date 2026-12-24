@@ -47,12 +47,14 @@ Monitor({
 
 Omit `?after=` on the first open so the feed starts from now. The first frame is `stream.ready`; check that its `resource.id` is the project and its `event_types` list is what you asked for, then note `last_seq`. Open the feed before deriving the task board (or re-derive it right after `stream.ready`), otherwise a write that lands between your read and the socket opening is lost.
 
-Watch pull requests with the tested scripts in this skill's `scripts/` directory (this skill's base directory + `/scripts/`), because agents report through their pull requests (the `## Factory report` in the description or a pull request comment) and the repository's factory board, never through platform events. Never hand-write the loop: inline versions have failed on shell word splitting, on `echo "$json" | jq` in zsh, and on GitHub's lowercase status values.
+Watch pull requests with the tested scripts in this skill's `scripts/` directory (this skill's base directory + `/scripts/`), because agents report through their pull requests (the `## Factory report` in the description or a pull request comment) and the repository's factory board, never through platform events. With `policy.ci: ignored`, pass `--ci-ignored` to `team-watch.sh` and `pr-watch.sh`, so no check ever prints a line; with `policy.reviewer: manager`, leave `--rerequest` out. Never hand-write the loop: inline versions have failed on shell word splitting, on `echo "$json" | jq` in zsh, and on GitHub's lowercase status values.
 
 | Script | Watches | Exits |
 |---|---|---|
 | `team-watch.sh <clone> [--reviewer <login>] [--rerequest] [--tick <minutes>] "<label>\|<title prefix>\|<assigned_at>" …` | **The default: every open assignment in one `Monitor`.** Runs one `pr-watch.sh` per assignment and tags each line `[<label>]` (`[Ada a1-3]`); with `--tick 10` (only when the run has a board) it also prints `board-tick` every 10 minutes. One Monitor for the team means one expiry notice per 30-minute window instead of one per pull request plus one for the tick. Restart it (TaskStop, then a new Monitor with the current list) when an assignment is added; an assignment whose pull request merges or closes drops out by itself. It keeps each assignment's last printed state under `<clone>/.git/factory-team-watch/`, so a restart prints only real changes; pass `--fresh` after a session restart or compaction to get every assignment's current state once | when every pull request is merged or closed (`team-watch-done`, exit 0) |
 | `pr-watch.sh <clone> "<title prefix>" --since <assigned_at> [--reviewer <login>] [--rerequest]` | one assignment's branch, its pull request, failing and pending checks, review decision. Before the pull request exists, branches are the `claude/*` and `factory/*` ones whose tip is newer than `--since` (other sessions' branches included), so a re-armed watch still shows the agent's branch; once it exists, only its head branch. The PR is the one whose title starts with the prefix ("task 3" never matches "task 30") created after `--since` (the assignment's `assigned_at`), so an older PR with the same title is ignored. `--reviewer` adds `approved_head=yes\|no\|none` to the PR line: whether that reviewer's latest approval is on the current head. `--rerequest` (opt-in) re-requests that reviewer when the head moves and no request is pending, and prints `re-requested review from <login> on <sha>`. Pass `--reviewer <policy.reviewer> --rerequest` for agent pull requests | when the pull request is merged or closed (exit 0) |
+| `pr-watch.sh … --once [--max-minutes <n>] --state <clone>/.git/factory-pr-watch-<assignment id>` | **One open assignment and no board:** the same lines, but it ends at the first change that shows a pull request. Run it with Bash `run_in_background`, not a Monitor: no 30-minute window, no expiry notices, one wake-up. Run it again with the same `--state` to wait for the next change (a new head after fixes, a review, the merge) | 0 at the change; 3 with `no-change after <n> minutes` (default 120): look at the agent's session, then run it again |
+| `check-wait.sh <clone> <pr> <full head sha>` | the result of an independent check (`integrate` §2c). Run it with Bash `run_in_background` | 0 pass, 1 fail, 3 no result after 90 minutes |
 | `postmerge-watch.sh <clone> <merge-sha> [base] [interval]` | the `push` and `workflow_run` runs on the default branch for one merge commit; Dependabot (`dynamic`), scheduled and tag-push runs on the same commit are ignored | when the same finished set is seen twice: 0 all green, 1 any failure, 3 after 60 polls (also a merge that triggers no workflow) |
 | `board-tick.sh [minutes] [ticks]` | nothing: it prints `board-tick <n>/<ticks>` every 10 minutes by default. Use it only when an agent is working but no `team-watch.sh` runs (for example an agent whose assignment has no pull request title yet); `team-watch.sh --tick` replaces it otherwise | after the last tick (default 3, 30 minutes at 10 minutes, the longest Monitor window) |
 
@@ -85,7 +87,7 @@ Factory board: read it (the `board` skill §5) on every `board-tick` line, on a 
 
 A line that needs no action — the pull request is still waiting on checks or a review, a re-requested review, a feed frame outside the bundle — gets no tool call and no message: end the turn. Act only on the transitions below.
 
-Pull-request script lines (`team-watch.sh` prefixes each with `[<label>]`): a new branch means the agent pushed (it may keep pushing; do not treat it as finished); a pull request with `pending=0`, empty `failing=[]` and `approved_head=yes` triggers `integrate`; `review=APPROVED` alone is not the gate, because GitHub keeps it after new pushes; a new `head=` after an approval means the review must be requested again (a `re-requested review from …` line says the script already did); `done: PR #<n> MERGED` that the manager did not merge itself means a human merged it — verify and mark `[x]`. A `github-unreachable` line triggers a direct check, never a report.
+Pull-request script lines (`team-watch.sh` prefixes each with `[<label>]`): a new branch means the agent pushed (it may keep pushing; do not treat it as finished); a pull request with `pending=0`, empty `failing=[]` and `approved_head=yes` triggers `integrate` (with `ci: ignored` or `reviewer: manager`, the opened pull request or its new head does, once it is not a draft); `review=APPROVED` alone is not the gate, because GitHub keeps it after new pushes; a new `head=` after an approval means the review must be requested again (a `re-requested review from …` line says the script already did); `done: PR #<n> MERGED` that the manager did not merge itself means a human merged it — verify and mark `[x]`. A `github-unreachable` line triggers a direct check, never a report.
 
 ## When to keep the feed open
 
@@ -93,26 +95,7 @@ The feed costs a re-arm every 30 minutes and a token rotation every 8 hours, for
 
 ## Keeping the feed alive
 
-A `Monitor` window lasts at most 30 minutes in practice (pass `timeout_ms: 3600000`; the harness caps it) and a token lasts its `ttl_seconds`; neither renews itself.
-
-Quiet upkeep — none of these is a message to the user:
-- **Expiry notice:** re-arm the same watch at once, with no other tool call unless the expiry is also the board tick. Reopen the feed with `?after=<last_seq>` (or `?after=0` while `last_seq` is null) so nothing is lost.
-- **Close `1006`, or a socket that ends with no reason:** reconnect the same URL with `?after=<last_seq>` right away. Idle sockets drop every 15-25 minutes; it is not a token problem.
-- **`stream.ready` after a reconnect that missed nothing:** record `last_seq` and carry on.
-
-Token lifetime:
-- Mint for the working session in front of you: 8 hours (`ttl_seconds: 28800`) while agents run, not the 24-hour default.
-- Rotate when `expires_at` is less than one Monitor window (30 minutes) away, at the next re-arm, not at the last minute: mint, open the new feed, wait for its `stream.ready`, then revoke the old token.
-- Revoke the token and stop every Monitor when nothing is in flight — a milestone gate reached, the run finished, or the factory idle waiting on the user with no agent working. Re-arming watches over an idle factory only costs turns. Mint a fresh token when work resumes.
-
-Before asking the user a question that may wait a long time while agents are still working, check the token's `expires_at` and rotate first — a token that lapses while you wait leaves an unrecoverable gap. When a gap happens anyway, rotate and resync (`get_spec_file` on every bundle file) before relying on the task board. Update `last_seq` from every event frame, and resume with `?after=<last_seq>` after any reconnect.
-
-A feed can also die with no notice reaching you: a `1006` drop the Monitor does not surface, a session restart (which stops every Monitor), or context compaction. Silence then looks exactly like a quiet project, and the URL cannot be retrieved again to reconnect. Check that the feed is alive:
-- While the feed is open, after each of your own spec writes, expect its `spec_file.updated` frame within a minute. No frame means the feed is dead.
-- While the feed is open, at every loop step (before integrating, sending an assignment, or asking the user), call `list_stream_tokens(resource_id: "<project_id>", mine_only: true, live_only: true)`. If the token's `last_connected_at` is older than your current Monitor's start, nothing is connected.
-- After any "background tasks didn't finish before the previous session ended" notice, treat every feed and pull-request Monitor and every background post-merge watch as stopped.
-
-A dead feed whose URL you no longer hold cannot be resumed. Mint a replacement with the same scope, open a Monitor on it, and wait for `stream.ready`. Then resync (`get_spec_file` on every bundle file), revoke the old token, and update the registry. When the remaining work needs no spec events (for example a last pull request watched through `gh`), revoke instead and say so.
+While the feed is open, follow `references/feed-upkeep.md`: re-arm on expiry without a message, rotate the token before it lapses, and check that a silent feed is really alive.
 
 ## 4. Close
 

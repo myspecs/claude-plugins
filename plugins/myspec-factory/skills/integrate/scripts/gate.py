@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """Ready-to-merge gate for one factory pull request (the integrate skill, section 3). Read-only.
 
-Usage: gate.py <repo-clone-dir> <pr-number> --reviewer <login> [--verified-sha <sha>] [--paths <path> ...]
-  --reviewer      the login whose approval gates the merge (the registry's policy.reviewer)
+Usage: gate.py <repo-clone-dir> <pr-number> --reviewer <login|manager> [--verified-sha <sha>]
+               [--ci required|ignored] [--check-sha <sha>] [--paths <path> ...]
+  --reviewer      the login whose approval gates the merge (the registry's policy.reviewer), or the word
+                  `manager` when the project has no reviewer and your own verification is the review
+  --ci            the registry's policy.ci. `ignored`: GitHub's checks are not read; --check-sha replaces them
+  --check-sha     with --ci ignored: the head the project's full check last passed on (the assignment's
+                  check_sha in the registry)
   --verified-sha  the head your own last verification covered (the assignment's verified_sha in the registry)
   --paths         extra paths that count as this pull request's area for item 7, such as the shared
                   packages its projects build against (the projects it touches are found from its diff)
 
 Runs every item of the gate from fresh GitHub state and prints one line per item:
-  1 approval   the reviewer's latest review is APPROVED on the current head
+  1 approval   the reviewer's latest review is APPROVED on the current head. With --reviewer manager:
+               nobody's latest review asks for changes (item 5 is the review)
   2 checks     every check on the head passed (SUCCESS, SKIPPED or NEUTRAL), none pending, and every
                required check of the base branch reported at all; a required check that never reported
                is usually skipped by a workflow `paths` filter. In a native GitHub stack the required
-               checks of the stack's trunk count too, since the stack merges into it
+               checks of the stack's trunk count too, since the stack merges into it.
+               With --ci ignored: --check-sha is the head, or only documentation changed after it
   3 threads    no unresolved review thread
-  4 merge      the pull request is open, mergeStateStatus is CLEAN, auto-merge is off; warns when the branch
+  4 merge      the pull request is open, mergeStateStatus is CLEAN (with --ci ignored also UNSTABLE, which
+               only means a non-required check is red), auto-merge is off; warns when the branch
                it merges into has no protection (no classic protection and no ruleset), or when your
                account can bypass its protection (then GitHub will not stop a merge that fails it)
   5 verified   --verified-sha is the head, or only documentation changed after it. Documentation is
@@ -101,6 +109,26 @@ def area_of(path):
     return parts[0]
 
 
+def coverage(clone, sha, head, redo):
+    """Whether evidence recorded at `sha` still covers `head`: (True or False, one-line reason)."""
+    if head.startswith(sha) or sha.startswith(head):
+        return True, f"is the head {head[:8]}"
+    if not has_commit(clone, sha) and len(sha) == 40:
+        sh(["git", "fetch", "-q", "origin", sha], clone, "git fetch recorded sha")
+    if not has_commit(clone, sha):
+        return False, f"{sha} is not known here; pass the full sha"
+    if subprocess.run(["git", "-C", clone, "merge-base", "--is-ancestor", sha, head]).returncode != 0:
+        return False, f"{sha[:8]} is not an ancestor of the head (history was rewritten): {redo}, the whole diff"
+    files = [f for f in git(clone, "diff", "--name-only", sha, head).splitlines() if f]
+    tests = [f for f in files if TEST_RE.search(f) and not is_doc(f)]
+    prod = [f for f in files if not is_doc(f) and f not in tests]
+    for kind, changed in (("production files", prod), ("tests", tests)):
+        if changed:
+            return False, (f"{kind} changed after {sha[:8]}: {', '.join(changed[:5])}"
+                           + (" …" if len(changed) > 5 else "") + f"; {redo}")
+    return True, f"covers the head: only documentation changed after {sha[:8]} ({len(files)} file(s))"
+
+
 def check_state(c):
     if c.get("__typename") == "StatusContext" or "context" in c:
         return (c.get("state") or "PENDING").upper()
@@ -116,6 +144,8 @@ def main():
     p.add_argument("pr", type=int)
     p.add_argument("--reviewer", required=True)
     p.add_argument("--verified-sha")
+    p.add_argument("--ci", choices=("required", "ignored"), default="required")
+    p.add_argument("--check-sha")
     p.add_argument("--paths", nargs="*", default=[])
     a = p.parse_args()
     clone = os.path.abspath(a.clone)
@@ -123,6 +153,13 @@ def main():
         print(f"gate: no such directory {clone}", file=sys.stderr)
         return 2
 
+    if a.check_sha and a.ci != "ignored":
+        print("gate: --check-sha goes with --ci ignored; with CI in use its checks are the proof", file=sys.stderr)
+        return 2
+    by_manager, ci_ignored = a.reviewer.lower() == "manager", a.ci == "ignored"
+    # What a new head needs before the gate can pass again, for the messages below.
+    again = " and ".join((["run the full check"] if ci_ignored else ["wait for CI"])
+                         + (["verify"] if by_manager else ["get a fresh approval"])) + " on the new head"
     results = []  # (verdict, item, name, detail)
 
     def say(verdict, item, name, detail):
@@ -168,13 +205,18 @@ def main():
         # 1. Approval on the current head.
         rows = sh(["gh", "api", "--paginate", f"repos/{repo}/pulls/{a.pr}/reviews?per_page=100",
                    "--jq", '.[] | [.user.login, .state, .commit_id] | @tsv'], clone, "gh api reviews")
-        last = None
+        last, latest = None, {}
         for line in rows.splitlines():
             cols = line.split("\t")
-            if len(cols) == 3 and cols[0].lower() == a.reviewer.lower() and \
-                    cols[1] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-                last = cols
-        if last is None:
+            if len(cols) == 3 and cols[1] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+                latest[cols[0].lower()] = cols
+        last = latest.get(a.reviewer.lower())
+        blockers = sorted(c[0] for c in latest.values() if c[1] == "CHANGES_REQUESTED")
+        if by_manager and blockers:
+            say("FAIL", 1, "approval", f"changes requested by {', '.join(blockers)}")
+        elif by_manager:
+            say("PASS", 1, "approval", "the manager is the reviewer: item 5 is the review")
+        elif last is None:
             say("FAIL", 1, "approval", f"no review from {a.reviewer}; request it (gh pr edit {a.pr} --add-reviewer {a.reviewer})")
         elif last[1] != "APPROVED":
             say("FAIL", 1, "approval", f"{a.reviewer}'s latest review is {last[1]} on {last[2][:8]}")
@@ -210,7 +252,11 @@ def main():
         missing = sorted(required - set(groups))
         req = f"required: {', '.join(sorted(required))}" if required else \
             f"no required checks on {base}" + (f" or {trunk}" if trunk != base else "")
-        if failing or pending or missing:
+        if ci_ignored:
+            ok, why = coverage(clone, a.check_sha, head, "run the full check again") if a.check_sha else \
+                (False, "no --check-sha: CI is ignored, so the full check needs its own proof (integrate §2c)")
+            say("PASS" if ok else "FAIL", 2, "checks", ("full check " if a.check_sha else "") + why)
+        elif failing or pending or missing:
             parts = []
             if failing:
                 parts.append(f"failing [{', '.join(failing)}]")
@@ -248,10 +294,13 @@ def main():
             say("FAIL", 4, "merge", f"the pull request is {state}")
         elif pr.get("autoMergeRequest"):
             say("FAIL", 4, "merge", "auto-merge is enabled: turn it off (gh pr merge --disable-auto) and say so")
-        elif mss != "CLEAN":
+        elif ci_ignored and mss == "BLOCKED":
+            say("FAIL", 4, "merge", f"mergeStateStatus BLOCKED: {trunk} still requires a check, an approval or a "
+                "resolved thread; the owner changes that rule or merges, never bypass it")
+        elif mss != "CLEAN" and not (ci_ignored and mss == "UNSTABLE"):
             say("FAIL", 4, "merge", f"mergeStateStatus {mss} ({hints.get(mss, 'not CLEAN')})")
         else:
-            say("PASS", 4, "merge", "open, CLEAN, auto-merge off")
+            say("PASS", 4, "merge", f"open, {mss}, auto-merge off")
         # Protection of the branch this merges into: classic branch protection or rulesets.
         classic = sh(["gh", "api", f"repos/{repo}/branches/{trunk}/protection", "--jq", ".enforce_admins.enabled"],
                      clone, "gh api protection", ok_404=True)
@@ -272,31 +321,11 @@ def main():
                 "that fails them, so this gate is the only check; never use the bypass")
 
         # 5. Own verification covers the head.
-        v = a.verified_sha
-        if not v:
+        if not a.verified_sha:
             say("FAIL", 5, "verified", "no --verified-sha (the assignment's verified_sha in the registry)")
-        elif head.startswith(v) or v.startswith(head):
-            say("PASS", 5, "verified", f"verified_sha is the head {head[:8]}")
         else:
-            if not has_commit(clone, v) and len(v) == 40:
-                sh(["git", "fetch", "-q", "origin", v], clone, "git fetch verified sha")
-            if not has_commit(clone, v):
-                say("FAIL", 5, "verified", f"verified sha {v} is not known here; pass the full sha")
-            elif subprocess.run(["git", "-C", clone, "merge-base", "--is-ancestor", v, head]).returncode != 0:
-                say("FAIL", 5, "verified", f"{v[:8]} is not an ancestor of the head (history was rewritten): "
-                    "re-verify the whole diff from the base")
-            else:
-                files = [f for f in git(clone, "diff", "--name-only", v, head).splitlines() if f]
-                tests = [f for f in files if TEST_RE.search(f) and not is_doc(f)]
-                prod = [f for f in files if not is_doc(f) and f not in tests]
-                if prod:
-                    say("FAIL", 5, "verified", f"production files changed after {v[:8]}: {', '.join(prod[:5])}"
-                        + (" …" if len(prod) > 5 else "") + "; re-verify those commits")
-                elif tests:
-                    say("FAIL", 5, "verified", f"tests changed after {v[:8]}: {', '.join(tests[:5])}"
-                        + (" …" if len(tests) > 5 else "") + "; run the verification checklist on them")
-                else:
-                    say("PASS", 5, "verified", f"only documentation changed after {v[:8]} ({len(files)} file(s))")
+            ok, why = coverage(clone, a.verified_sha, head, "verify those changes (tests: the verification checklist)")
+            say("PASS" if ok else "FAIL", 5, "verified", f"verified_sha {why}")
 
         # 6. Draft, holds, blocked lines and open questions in the newest Factory report.
         body = pr.get("body") or ""
@@ -334,7 +363,7 @@ def main():
             if hit:
                 say("FAIL", 7, "base", f"{base} changed {len(hit)} file(s) in this pull request's areas since its "
                     f"merge base ({', '.join(hit[:5])}{' …' if len(hit) > 5 else ''}): gh pr update-branch {a.pr}, "
-                    "then wait for CI and a fresh approval on the new head")
+                    f"then {again}")
             else:
                 say("PASS", 7, "base", f"{base} moved ({len(moved)} file(s)) outside this pull request's areas "
                     f"({', '.join(areas) or 'none'})")
@@ -345,7 +374,7 @@ def main():
             if hit:
                 say("FAIL", 7, "trunk", f"{trunk} changed {len(hit)} file(s) in this pull request's areas since the "
                     f"stack branched ({', '.join(hit[:5])}{' …' if len(hit) > 5 else ''}): the agent rebases its "
-                    "stack on the trunk, then wait for CI and fresh approvals")
+                    f"stack on the trunk, then {again}")
             else:
                 say("PASS", 7, "trunk", f"{trunk} moved ({len(moved)} file(s)) outside this pull request's areas")
         r = subprocess.run([sys.executable, os.path.join(HERE, "migration-check.py"), clone, f"origin/{trunk}", head],
