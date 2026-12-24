@@ -4,7 +4,7 @@ Every agent session the manager starts, and every assignment it gives one, is re
 
 ## Location
 
-`.specs/<bundle>/factory-sessions.json` in the repository root (`.specs/` is gitignored). Create the directory if missing. One file per bundle.
+`.specs/<bundle>/factory-sessions.json` in the repository root (`.specs/` is gitignored). `registry.py … init --project-id <id>` creates it (so does the first `policy` or `add-agent`). One file per bundle.
 
 ## Format
 
@@ -41,6 +41,7 @@ Every agent session the manager starts, and every assignment it gives one, is re
           "pr": 57,
           "autofix": "on",
           "verified_sha": null,
+          "check_sha": null,
           "merge_sha": null,
           "hold_until": null,
           "stacked_on": null,
@@ -70,6 +71,7 @@ One `team` entry per agent **session**. `agent` is the team slot (`a1`, `a2`, �
   - `status`: `running`, `pushed` (branch seen, no pull request yet), `pr-open`, `blocked`, `merged`, `failed`, `reassigned` (moved to a replacement session).
   - `autofix`: `on` once the agent (or the manager) enabled Auto-fix for the pull request, `unavailable` with the reason in `notes`, `unknown` before a pull request exists.
   - `verified_sha`: the head the manager's last verification pass covered. `integrate`'s ready-to-merge gate compares it with the pull request's head.
+  - `check_sha`: with `policy.ci: ignored`, the head the project's full check last passed on (`integrate` §2c). `null` when CI is used.
   - `merge_sha`: the merge commit once the pull request merged (what `postmerge-watch.sh` watched).
   - `hold_until`: a release hold, as one line (`released: PR #1659 (b0984fb3) in production`); `null` once lifted. The pull request stays a draft with a `HOLD:` first line while it is set (`integrate` §3).
   - `stacked_on`: the pull request this assignment's branch builds on and that pull request's head when the assignment started (`1659@e9141e78`). After the parent squash-merges, the agent rebases with `git rebase --onto origin/<base> <that head>` (the assignment's `## Stacked on PR #<p>`).
@@ -88,7 +90,11 @@ The run-start answers live under a top-level `policy` key; `dispatch` and `integ
   "cloud_dispatch": "allowed",
   "reviewer": "0xgosu-bot",
   "required_checks": ["Lint", "Test & Coverage"],
-  "minor_defaults": "owner"
+  "minor_defaults": "owner",
+  "local_work": "read-only",
+  "ci": "required",
+  "small_fixes": "separate",
+  "run_mode": "standard"
 },
 "contract_notes": {
   "<short key>": "<exact fact: wire shape, service name, SDK export, migration name, fake-client option>"
@@ -97,8 +103,14 @@ The run-start answers live under a top-level `policy` key; `dispatch` and `integ
 
 - `team_size`: the number of agents in the team (the dispatch skill's §0b). Update it when the user changes it mid-run; an agent removed from the team is `retired` once its open assignments merged or moved.
 - `autonomy`: `ask-each` (ask before every merge and every new assignment), `merge-on-gate` (merge on the ready-to-merge gate without asking; ask before starting the team; send each agent the next group of the approved team plan without asking, and ask only for an assignment outside that plan, such as a rebalance), `full` (also start the team and send every next assignment, rebalance included, inside the current milestone without asking; a new milestone always waits for the milestone gate's question). Update it when the user changes the level mid-run. At `full`, the milestone gate may also assign convergence follow-ups without asking when every one of them is test-only (`integrate` §6).
-- `reviewer`: the bare GitHub login whose approval gates the merge (it is passed to `pr-watch.sh --reviewer`). Keep any explanation elsewhere, for example in `contract_notes`.
+- `cloud_dispatch` (`allowed`, `not-allowed`) and `local_work` say where work may run. `local_work: read-only` (the default) keeps this machine for reading: the manager and its subagents read files, `git` and `gh` here, and nothing here installs, builds, tests, starts the application or runs a local agent. `allowed` permits those too.
+- `ci`: `required` (default) or `ignored`. `ignored` means GitHub's checks say nothing about this project (none exist, or they cannot run). Then, wherever a skill, the brief or a script says CI, checks or green: the proof is the project's full check on the pull request's head (`integrate` §2c, recorded as `check_sha`); `gate.py` gets `--ci ignored --check-sha`; the watch scripts get `--ci-ignored`; nobody waits for, reacts to, or reports a GitHub check or a post-merge run, to the user or in a report.
+- `small_fixes`: `separate` (default: a defect outside the assignment's tasks becomes its own task) or `same-pr` (an agent may fix a small one in the same pull request, within the limits in the brief's small-fix rule).
+- `run_mode`: `standard` (default) or `light` (the output style's Light mode).
+- `reviewer`: the bare GitHub login whose approval gates the merge (it is passed to `pr-watch.sh --reviewer`), or `manager` when the project has no reviewer. With `manager`, your own verification is the review: `gate.py --reviewer manager`, no `--rerequest`, and the brief tells agents to request no review; an assignment that waits for "the review" waits for your verification. Keep any explanation elsewhere, for example in `contract_notes`.
 - `minor_defaults`: `owner` (default: every doubt and worker deviation goes to the owner) or `manager`. With `manager`, the manager decides doubts and deviations that are low-impact UX or implementation details — wording and labels, ordering and tie-break rules, counting conventions, test-only choices — and change no API or wire shape, data model, security or authorization, requirement scope, or user-visible flow. It records each as a numbered Clarification marked `(manager default, owner may reverse)`, relays it to the worker, and lists them in the next report and in the milestone summary. Anything else still goes to the owner.
+
+`registry.py … policy` also saves these run rules, all but `team_size` and `required_checks`, in `.specs/factory-policy.json`: the repository's last answers. The next run reads them with `registry.py … policy-defaults` and asks the user to confirm them in one question instead of asking each again. They are never applied without that answer.
 
 ## Factory board
 

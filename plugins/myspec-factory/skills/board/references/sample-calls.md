@@ -178,7 +178,7 @@ Leave `origin` out when the answer is the manager's own. Kinds the manager sends
 
 ## Doorbell
 
-The rule is in SKILL.md §5: a cloud agent is rung only with `claude -p … --cloud`, and the doorbell carries the whole instruction (for an `assign` entry: the whole assignment message, `dispatch` §5). Write it to a file first (a permission hook may block a command line that quotes a rebase or a lease-protected push):
+The rule is in SKILL.md §5: a cloud agent is rung with `claude -p … --cloud` (an answer, relay or note may use the direct line when it is on), and the doorbell carries the whole instruction (for an `assign` entry: the whole assignment message, `dispatch` §5). Write it to a file first (a permission hook may block a command line that quotes a rebase or a lease-protected push):
 
 ```bash
 cat > <scratchpad>/doorbell-<id>-2.md <<'EOF'

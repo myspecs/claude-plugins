@@ -30,6 +30,28 @@ A MySpec brownfield bundle may be only `proposal.md` and a requirements delta; `
 
 A `tasks.md` with a `## Branch Plan` (written by myspec-factory 1.x) keeps it: each lane is one group (`dispatch` §0); nothing new is written into that section.
 
+## 1c. Compare the spec with the code before planning
+
+Checkboxes say what the factory recorded, not what the code does. Work done outside the factory leaves tasks open whose code is already on the default branch, and an agent would build it again. Do this once per run, after loading the bundle and before the task board:
+
+1. Skip it only when the repository has no code for the areas the bundle names, or the factory itself merged everything since the last comparison (`factory-run.md`).
+2. Quick look, read-only: for a few open tasks across the bundle, look for the files, symbols and requirement ids they name (`git ls-files`, `git grep`), and at `git log` since the bundle's last revision. No sign of them: note "code matches the board" and go on.
+3. Any sign of them: compare every open task. Run `myspec-mcp:analyze` in convergence mode through a read-only subagent (`opus`; reading only, no tests, unless `policy.local_work` is `allowed`), or, when reading is not enough and the user agrees, through a spec-drafting job in the cloud (`dispatch` §4b). It returns one row per open task: `built`, `partly built` or `not built`, with `file:line` and the test that proves it, and separately what the code does that the spec does not say.
+4. Show the user the counts and ask with `AskUserQuestion` what kind of run this is: **update the spec to the code first, then build what is left (Recommended when tasks are already built)**, build only what is left, or stop. Never assign a `built` task.
+5. Updating the spec: each `built` task becomes `[x]` with a `- Clarification: built before this run, <evidence>` note once the user approved the list; a `partly built` task keeps its open part, stated in the task; where the code goes beyond or against the spec, the user decides which one is right, and the answer is recorded as a Clarification. Rewrites follow the `integrate` skill's `references/milestone-gate.md` § Reconcile the spec. Then run the spec gate.
+
+## 1d. Say where and how each criterion is proved
+
+Part of the spec gate, for every acceptance criterion of the tasks this run will build. Mark it:
+
+- `cloud`: a cloud agent can prove it with the project's tests. The normal case; do not list these.
+- `special machine`: it needs something the cloud lacks (a graphics card, a phone, a paid service, production data).
+- `person`: someone must look, listen or play.
+
+Ask the user about the last two before the first assignment, in one question: who proves it and when, change the criterion, or park the task. A criterion found untestable at the end costs a finished task.
+
+Also ask whether each criterion names the cheapest proof that is still a proof. A task that asks for the whole suite several times in a row usually needs one unreliable test repeated instead: propose the cheaper wording to the user.
+
 ## 2. Derive the task board
 
 Read statuses with `list_tasks` (`file_id` the bundle's `tasks.md`; `[ ]` pending, `[-]` in progress, `[x]` done), or from the file when the task board is off. A `[-]` task with no registry assignment was started by someone outside the run: leave it out of the groups and ask the user.
@@ -82,6 +104,7 @@ On every later refresh (a merge, an idle agent, a spec change), re-derive the ta
 ## Spec gate blockers (nothing is assigned until every item is resolved)
 - Tasks needing a split or clarification
 - Duplicate ids, unknown requirement ids, a functional requirement without a task, or a dependency cycle (`check_spec_integrity` on the bundle; `incomplete` or `not-applicable` leaves these to the `myspec-mcp:analyze` skill)
+- Tasks already built in the code (§1c), and criteria that need a special machine or a person (§1d) without an answer
 - Missing documents, a spec session still running, `TBD`/placeholder text, open questions (including open review threads on the bundle's files: `list_project_comments` with `status: open`), CRITICAL or HIGH analyze findings
 ```
 

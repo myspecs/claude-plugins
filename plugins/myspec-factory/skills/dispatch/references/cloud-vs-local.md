@@ -28,10 +28,29 @@ Source: the Claude Code on the web documentation (code.claude.com/docs/en/claude
 claude --cloud "<brief text>" --permission-mode auto         # new cloud session for the current repo, in auto mode
 claude --cloud "<brief text>" --name "Ada (a1)" --model opus --effort high --permission-mode auto   # named, with the agent's model and effort
 claude --cloud "<brief text>" --environment <ccpool_...> --permission-mode auto   # on a specific self-hosted environment
+claude --settings '{"remote":{"defaultEnvironmentId":"<env_...>"}}' --cloud "<brief text>" --permission-mode auto   # one agent in another Anthropic-hosted environment (untested)
 claude -p "<follow-up>" --cloud <session_id|url>             # send one message to a running or idle session, then exit
 claude -p "<follow-up>" --cloud <session_id> --output-format json   # {ok, session_id, url}
 claude --teleport <session_id>                               # pull the session's branch and history into this terminal
 ```
+
+### Choosing the cloud environment
+
+The environment decides the network access, the variables and the setup script an agent gets. The first of these that applies wins:
+
+| Way | Environments | Applies to |
+|---|---|---|
+| `--environment <id>` on the start command | Self-hosted `ccpool_...` only; an `env_...` id is refused | That session |
+| `--settings '{"remote":{"defaultEnvironmentId":"<id>"}}'` on the start command | `env_...` and `ccpool_...`. From the settings precedence; not tried in a factory yet | That session |
+| `remote.defaultEnvironmentId` in the clone's `.claude/settings.local.json` (saved by the `setup` skill §3a), then `.claude/settings.json` | `env_...` only; a `ccpool_...` id is ignored there | Every session started from that clone |
+| `/remote-env`, which writes the same key to the user settings | Both | Every project on the machine |
+| `environment_id` of the `create_session` tool | Both | That session (`cloud-agent-tools.md`) |
+
+An organisation's managed settings win over every settings file and over `--settings`. No environment variable for this is documented.
+
+The factory uses the clone's saved environment and passes no flag. `cd <clone>` before `claude --cloud`, as always, or the saved environment is not read. Use a flag only when the user wants one agent somewhere else, or for a self-hosted environment. A follow-up (`claude -p … --cloud <session_id>`) never takes one: a session keeps its environment.
+
+When the saved environment was archived, the CLI starts the session in a fallback environment without a documented warning, and what it does with a mistyped id is not documented. `claude --cloud` is not documented to print the environment either. So before the first agent, check the id with `list_environments` where this session has it; otherwise ask the user to confirm the first agent's environment on claude.ai/code.
 
 Facts that shape dispatch:
 
@@ -109,13 +128,13 @@ A local agent that needs MySpec tools gets a **long-lived personal access token*
 
 ## Remote Control
 
-Start the manager with `claude --remote-control "factory <bundle>"` or run `/remote-control` in the session. While connected, `ListAgents` lists the account's cloud sessions newest first (bounded pages; very old sessions drop off), which shows whether each is busy or idle. Do not message cloud agents with `SendMessage`, although it delivers: in a factory run (2026-09) it left cloud sessions waiting on a human until the owner opened them, so cloud agents get assignments and steering through `claude -p … --cloud` only (the `board` skill §5); `SendMessage` stays for local `claude --bg` sessions. A cloud session receives a message but cannot message back, so instructions to agents must ask for an answer on the factory board when the run has one, else through the pull request or branch — say so in the message itself, and say where a question or a `BLOCKED:` line goes. No message channel confirms that the agent read it; only new commits, replies, a board `ack` or a pull request prove that it acted. Sessions started with `claude --cloud` derive their title from the first prompt line but rewrite it, so the manager sets the title to the agent's name (the dispatch skill's §3a), agent briefs begin with `factory <bundle> agent <name> (a<k>)`, and the manager stores the title the session actually shows.
+Start the manager with `claude --remote-control "factory <bundle>"` or run `/remote-control` in the session. While connected, `ListAgents` lists the account's cloud sessions newest first (bounded pages; very old sessions drop off), which shows whether each is busy or idle. Do not message cloud agents with `SendMessage`, although it delivers: in a factory run (2026-09) it left cloud sessions waiting on a human until the owner opened them, so cloud agents get assignments and steering through `claude -p … --cloud` only (the `board` skill §5); `SendMessage` stays for local `claude --bg` sessions. A cloud session can message back only over the direct line (`cloud-agent-tools.md` § Talk to an agent directly), which not every session has, so instructions to agents must ask for an answer on the factory board when the run has one, else through the direct line, the pull request or the branch — say so in the message itself, and say where a question or a `BLOCKED:` line goes. No message channel confirms that the agent read it; only new commits, replies, a board `ack` or a pull request prove that it acted. Sessions started with `claude --cloud` derive their title from the first prompt line but rewrite it, so the manager sets the title to the agent's name (the dispatch skill's §3a), agent briefs begin with `factory <bundle> agent <name> (a<k>)`, and the manager stores the title the session actually shows.
 
 ## Monitoring
 
 | Path | Signal |
 |---|---|
-| `claude --cloud` | `ListAgents` (rows labelled `cloud`, only while this session is connected to Remote Control); session URL at claude.ai/code; `/tasks` in an interactive session; the `claude/` branch or pull request appearing; `claude -p "..." --cloud <id>` to steer |
+| `claude --cloud` | `get_session` and `list_events` on the session id (status, and what the agent is doing; `cloud-agent-tools.md`); `ListAgents` (rows labelled `cloud`, only while this session is connected to Remote Control); session URL at claude.ai/code; `/tasks` in an interactive session; the `claude/` branch or pull request appearing; `claude -p "..." --cloud <id>` to steer |
 | `claude --bg` | `claude agents`, `claude logs <id>` |
 | All | `gh pr list --state open` filtered by `factory/` branches or `task N1, N2, …:` / `task N:` titles |
 

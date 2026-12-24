@@ -6,6 +6,7 @@ line of the scenario (the last one repeats); a line is `STATE PENDING FAILING` o
 Run from the repository root: python3 -m unittest discover -s tests/myspec-factory -v
 Python 3 standard library only.
 """
+import json
 import os
 import shutil
 import signal
@@ -19,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SCRIPTS = os.path.join(ROOT, "plugins", "myspec-factory", "skills", "watch", "scripts")
 PR_WATCH = os.path.join(SCRIPTS, "pr-watch.sh")
 TEAM_WATCH = os.path.join(SCRIPTS, "team-watch.sh")
+CHECK_WAIT = os.path.join(SCRIPTS, "check-wait.sh")
 
 GH_STUB = r"""#!/usr/bin/env bash
 dir="$STUB_DIR"
@@ -33,6 +35,7 @@ case "$1 $2" in
     failing=${3:-}; [ "$failing" = - ] && failing=""
     printf '7\037abcdef1234567890\037%s\037false\037REVIEW_REQUIRED\037%s\037%s\037feat/x\n' "$1" "$failing" "$2" ;;
   "repo view") echo o/r ;;
+  "pr view") while [ $# -gt 1 ]; do shift; [ "$1" = --jq ] && exec jq -r "$2" "$dir/comments.json"; done ;;
   "api --paginate") echo "bot APPROVED abcdef1234567890" ;;
   *) exit 0 ;;
 esac
@@ -135,6 +138,48 @@ class WatchScriptsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(sum(l.startswith("github-unreachable") for l in lines), 1, lines)
         self.assertEqual(sum("state=OPEN" in l for l in lines), 1, lines)
+
+    def test_ignored_ci_prints_no_check_changes(self):
+        self.scenario("OPEN 5", "OPEN 2 lint", "OPEN 0 lint", "MERGED 0 lint")
+        code, lines = self.pr_watch("--ci-ignored", "--reviewer", "manager", "--rerequest")
+        self.assertEqual((code, len(lines)), (0, 3), lines)
+        self.assertTrue(lines[0].endswith("failing=[] pending=0 ci=ignored"))
+
+    def test_once_ends_at_each_change(self):
+        self.scenario("OPEN 3")
+        code, lines = self.pr_watch("--once", "--state", self.state)
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+        self.scenario("OPEN 3", "OPEN 2", "OPEN 0")
+        code, lines = self.pr_watch("--once", "--state", self.state)
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+        self.assertTrue(lines[0].endswith("pending=0"))
+        code, lines = self.pr_watch("--once", "--state", self.state, "--max-minutes", "0")
+        self.assertEqual((code, lines), (3, ["no-change after 0 minutes"]))
+        code, lines = self.pr_watch("--once", "--state", self.state, "--max-minutes", "00", "--interval", "08")
+        self.assertEqual((code, lines), (3, ["no-change after 0 minutes"]))
+
+    def test_check_wait_reads_only_trusted_results_for_the_head(self):
+        head, other = "a" * 40, "b" * 40
+
+        def comment(sha, verdict, who="OWNER", at="2026-12-24T10:00:00Z"):
+            return {"authorAssociation": who, "createdAt": at, "url": "u",
+                    "body": f"## Independent check\r\n- Head: {sha}\r\n- Verdict: {verdict}\r\n"}
+
+        def wait(*comments, args=()):
+            with open(os.path.join(self.tmp, "comments.json"), "w") as f:
+                json.dump({"comments": list(comments)}, f)
+            return subprocess.run([CHECK_WAIT, self.clone, "7", head, "--interval", "1", "--max-minutes", "0", *args],
+                                  capture_output=True, text=True, env=self.env, timeout=20).returncode
+
+        self.assertEqual(wait(comment(head, "pass")), 0)
+        self.assertEqual(wait(comment(head, "pass"), comment(head, "fail", at="2026-12-24T11:00:00Z")), 1)
+        self.assertEqual(wait(comment(other, "pass"), comment(head, "pass", who="NONE")), 3)
+        old_fail = comment(head, "fail")
+        since = ("--since", "2026-12-24T10:30:00Z")
+        self.assertEqual(wait(old_fail, args=since), 3)
+        self.assertEqual(wait(old_fail, comment(head, "pass", at="2026-12-24T11:00:00Z"), args=since), 0)
+        self.assertEqual(wait(old_fail, args=("--since", "yesterday")), 2)
+        self.assertEqual(wait(comment(head, "pass"), args=("--max-minutes", "08")), 0)
 
     def test_bad_interval_is_refused(self):
         # An empty value is refused by bash's ${2:?} (exit 1); malformed ones by the check (exit 2).
