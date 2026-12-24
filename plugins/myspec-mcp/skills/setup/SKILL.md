@@ -14,11 +14,11 @@ Follow the steps in order. Stop at the first step that fails and give the user t
 
 ```bash
 node -v                                   # must be v22 or newer
-npx -y @myspec/mcp-server --version       # warms the npx cache; 1.1.2 or newer
+npx -y @myspec/mcp-server --version       # warms the npx cache; 1.1.7 or newer
 ```
 
 - Node below 22: tell the user to install Node 22+ (nvm, brew, or nodejs.org) and stop.
-- Version below 1.1.2: the npx cache holds an old release that lacks tools the skills use (the task board needs 1.1.1, `move_spec_folder` 1.1.2; the `implement` skill's `references/mcp-tools.md` lists which release added what). Run `npx -y @myspec/mcp-server@latest --version`, then ask the user to restart Claude Code.
+- Version below 1.1.7: the npx cache holds an old release that lacks tools the skills use (the task board needs 1.1.1, `move_spec_folder` 1.1.2, the decision tools 1.1.7; the `implement` skill's `references/mcp-tools.md` lists which release added what). Run `npx -y @myspec/mcp-server@latest --version`, then ask the user to restart Claude Code.
 - Confirm the server is registered: the tool list should contain `mcp__plugin_myspec-mcp_myspec__list_projects`. If not, the plugin is not installed or enabled. Tell the user to run `/plugin install myspec-mcp@myspec`, then restart Claude Code.
 - Never run `claude mcp add myspec ...`. That registers a second copy of the server next to the plugin's own.
 

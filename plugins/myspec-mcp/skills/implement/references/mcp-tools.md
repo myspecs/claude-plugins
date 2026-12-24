@@ -1,6 +1,6 @@
 # MySpec MCP tools
 
-All tools are exposed by the plugin's `myspec` server and called as `mcp__plugin_myspec-mcp_myspec__<name>`. The plugin runs the `latest` npm release of `@myspec/mcp-server` (1.1.2, 45 tools); check the tool list before relying on a tool, since an older cached server lacks some. Ids are UUIDs. Paginated tools return `total` and, while more rows remain, `next_offset`. Line-paginated readers take a 1-based `offset` (0 means 1) and a `limit` (default and cap 2000 lines, 1 MiB per response) and return `content`, `start_line`, `end_line`, `read_lines`, `total_lines`, `truncated`, `next_offset`.
+All tools are exposed by the plugin's `myspec` server and called as `mcp__plugin_myspec-mcp_myspec__<name>`. The plugin runs the `latest` npm release of `@myspec/mcp-server` (1.1.7 with 62 tools, checked 2026-12-23); check the tool list before relying on a tool, since an older cached server lacks some. Ids are UUIDs. Paginated tools return `total` and, while more rows remain, `next_offset`. Line-paginated readers take a 1-based `offset` (0 means 1) and a `limit` (default and cap 2000 lines, 1 MiB per response) and return `content`, `start_line`, `end_line`, `read_lines`, `total_lines`, `truncated`, `next_offset`.
 
 Every write is recorded as an AI change. Access follows the project role (read, write, admin): `get_project` returns your `viewer_role`, and a tool the role does not allow fails with `permission denied — this action needs the <role> role on the project`.
 
@@ -10,7 +10,11 @@ Every write is recorded as an AI change. Access follows the project role (read, 
 | 0.5.0 | `start_spec_session`, spec file comments, the `quality` file type |
 | 1.1.1 | Task board tools, project roles (`viewer_role`), `auth status` |
 | 1.1.2 | `move_spec_folder` |
+| 1.1.4 | `list_project_comments` |
+| 1.1.6 | `check_spec_integrity` |
 | 1.1.7 | Decision tools |
+
+This file covers the tools the plugins use; the server has more (see its tool list).
 
 ## Projects
 
@@ -34,6 +38,7 @@ Every write is recorded as an AI change. Access follows the project role (read, 
 | `download_spec_file` | `file_id`, `destination_path?`, `revision?`, `overwrite?` | Writes raw bytes (binary ok, up to 50 MiB) and returns metadata only: `saved_path`, `bytes_written`, `revision_number`, `destination_source` (`default`, `redirected`, `explicit`). Default target mirrors the remote path under `.specs/` in the server's working directory (or under `MYSPEC_DOWNLOAD_ROOT`); a relative `destination_path` rooted at `specs/` is redirected to `.specs/`; absolute paths are honoured as given. Refuses to replace an existing file unless `overwrite: true` |
 | `upload_spec_file` | `project_id`, `file_path`, `content` or `local_file_path` (exactly one), `file_type?` | Creates a new session-less spec file. `file_path` must be rooted at `specs/` or `openspec/` with at most 3 directory levels below the root. `file_type` in `constitution`, `requirements`, `solution`, `tasks`, `quality`, `proposal`, `openspec-spec`; derived from the basename when omitted (unknown basenames become `openspec-spec`). Rejects an existing path |
 | `update_spec_file` | `file_id` or (`project_id` + `file_path`), `content` or `local_file_path` (exactly one), `expected_version?` | Saves a new revision and returns the file summary with the new `content_version`. Pass `expected_version` from the read you based the body on; a concurrent edit is reported as an actionable conflict instead of being overwritten |
+| `check_spec_integrity` | `project_id`, `bundle` (`specs/<bundle>`, `openspec/changes/<id>`, or the bare name) | Read-only check of requirements, tasks and OpenSpec `spec.md`: unique ids, task references that exist, a task for every functional requirement and story, dependencies that exist without cycles. `status`: `pass` (no issue in the checks that ran), `issues` (each with `path`, `line`, `code`), `incomplete` (`reason`), `not-applicable`. Refuses bundles over 50 files or 2 MiB |
 | `move_spec_file_to_trash` | `file_id` | Recoverable; hidden from listings and AI tools |
 | `restore_spec_file_from_trash` | `file_id` | Reverses the trash move |
 | `move_spec_folder` | `project_id`, `from_path`, `to_path` | Moves or renames a folder under `specs/` (a bundle, or a group folder of bundles) with everything in it. `to_path` is `specs` plus 1-3 lowercase kebab-case segments. File ids, contents and revisions stay; only paths change. Refused for `openspec/` folders, `specs/memory`, a target inside the folder, an existing target (Trash included), a folder inside a bundle, a bundle still generating, and nesting deeper than 3 levels. Returns `moved`, `file_count`, `files[{id, file_path}]` |
@@ -56,6 +61,7 @@ Review threads anchored to a passage of a spec file. An AI can open, reply, and 
 | Tool | Inputs | Returns and notes |
 |---|---|---|
 | `list_spec_file_comments` | `file_id`, `status?` (`open`, `resolved`, `orphaned`) | Up to 100 threads (`total_threads`, `truncated`): `thread_id`, `anchor_quote`, `anchor_status` (`anchored`, `orphaned`), `resolved`, `created_by_kind`, `comments[{comment_id, author_kind, body, deleted, content_version}]` (bodies previewed to 1000 characters, `body_truncated`). Works on trashed files. Read it before editing a file under review |
+| `list_project_comments` | `project_id`, `status?` (`open`, `resolved`, `orphaned`), `mentioned_user_id?`, `author_id?` (an id or `"me"`), `limit?` (default 50, max 200), `offset?` | Threads across every spec file of the project, newest first, each with `spec_file_id`, path, anchor and comments (bodies previewed to 1000 characters); `total_threads`, `next_offset` |
 | `create_spec_file_comment_thread` | `file_id`, `body` (markdown, max 10000), `anchor_quote` (verbatim passage, max 2000), `anchor_prefix?`, `anchor_suffix?` (max 64 each; text just before and after, to tell repeats apart) | Never send offsets; the server finds the quote in the current content, so read the file first. Refused on a trashed file. A conflict `lock_timeout`: retry as is; `content_moved`: re-read and retry |
 | `reply_spec_file_comment_thread` | `file_id`, `thread_id`, `body` | Answer a reviewer or report what you changed |
 | `update_spec_file_comment` | `file_id`, `comment_id`, `body`, `expected_version?` (the comment's own `content_version`, not the file's) | Own comments only |
@@ -114,7 +120,7 @@ Decisions made outside MySpec chats; how to use them: the `decisions` skill.
 
 | Tool | Inputs | Returns and notes |
 |---|---|---|
-| `create_stream_token` | `resource_type?` (`project`, the only and default value), `resource_id`, `event_types`, `ttl_seconds?` (default 24 h, max 7 days; out-of-range values are clamped, check `expires_at`), `label?` | A short-lived `wss://` URL that streams a project's events (subprotocol `v1`, one JSON event per frame with a `seq` cursor; reconnect with `?after=<seq>`). The URL is the credential: pass it straight to a WebSocket client (for example Claude Code's Monitor tool), never write, log, or repeat it. Shown once |
+| `create_stream_token` | `resource_type?` (`project`, the only and default value), `resource_id`, `event_types`, `ttl_seconds?` (default 24 h, max 7 days; out-of-range values are clamped, check `expires_at`), `label?`, `recipient?` (`self`: only events that name you, such as mentions and assignments) | A short-lived `wss://` URL that streams a project's events (subprotocol `v1`, one JSON event per frame with a `seq` cursor; reconnect with `?after=<seq>`). The URL is the credential: pass it straight to a WebSocket client (for example Claude Code's Monitor tool), never write, log, or repeat it. Shown once |
 | `list_stream_tokens` | `resource_id?`, `live_only?`, `mine_only?`, `limit?` (default 50, max 200), `offset?` | Tokens in the organisation with scope, expiry, liveness; secrets never returned |
 | `revoke_stream_token` | `id` | Immediately closes the URL (a `stream.error` frame with reason `revoked`, then close code `4001`) and purges buffered events. Revoking someone else's token needs the organisation owner or admin role |
 
