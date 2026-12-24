@@ -50,6 +50,7 @@ for ((i = 0; i < ${#pass[@]}; i++)); do
 done
 [ "${#specs[@]}" -gt 0 ] || { echo "give at least one \"<label>|<title prefix>|<assigned_at>\""; exit 2; }
 case "$tick" in ''|*[!0-9]*) echo "--tick must be whole minutes"; exit 2 ;; esac
+tick=$((10#$tick))
 if [ "$tick" -gt 60 ]; then echo "--tick must be 0-60"; exit 2; fi
 
 gitdir=$(cd "$dir" 2>/dev/null && git rev-parse --absolute-git-dir 2>/dev/null) || { echo "$dir is not a git clone"; exit 2; }

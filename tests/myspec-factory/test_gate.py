@@ -146,10 +146,16 @@ class SpecScanTest(unittest.TestCase):
 
     def test_skips_history_drafts_and_logs(self):
         code, lines = self.scan({
-            "requirements.md": "## Clarifications\n- C1: Task 3 is not yet built.\n",
+            "requirements.md": "## Clarifications\n- C1: Task 3 is not yet built.\n"
+                               "### Session 2026-12-01\n- C2: Task 3 decided again.\n",
             "tasks.md": "- Merged: PR #1, task 3\nnot yet\n",
             "ada-drafts/solution.md": "Task 3", "factory-run.md": "Task 3"}, "--tasks", "3")
         self.assertEqual((code, lines), (0, ["spec-scan: nothing found"]))
+
+    def test_history_ends_at_a_heading_of_the_same_level(self):
+        text = "## Clarifications\n### Session\n- Task 3 again\n## Known Gaps\n- Task 3 left this open\n"
+        self.assertEqual(self.scan({"requirements.md": text}, "--tasks", "3"),
+                         (1, ["requirements.md:5 task 3: - Task 3 left this open"]))
 
     def test_bad_input(self):
         self.assertEqual(self.scan({}, "--tasks", "x")[0], 2)

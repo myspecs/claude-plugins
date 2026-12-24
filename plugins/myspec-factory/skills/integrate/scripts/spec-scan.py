@@ -10,7 +10,7 @@ Reads every .md file under --dir except folders with "draft" in their name, fact
 factory-retrospective.md. Prints one line per hit:
   <file>:<line> task <N>: <text>       the line names a merged task ("task 15", "tasks 12-16", "Task 3, 15")
   <file>:<line> phrase "<p>": <text>   the line says work is still open ("not yet", "not built", ...)
-Without --all, phrase hits are limited to files other than tasks.md. Lines inside `## Clarifications` and
+Without --all, phrase hits are limited to files other than tasks.md. Lines inside `## Clarifications` (its subsections too) and
 `Merged:`/`Clarification:` notes are history and are skipped. A hit is a sentence to read, not an error.
 Exit codes: 0 nothing found, 1 hits printed, 2 usage error.
 """
@@ -38,12 +38,13 @@ def numbers(text):
 
 
 def scan(path, name, tasks, everything):
-    hits, history = [], False
+    hits, history = [], 0  # history: the level of the open Clarifications heading, 0 outside it
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             text = line.strip()
-            if text.startswith("#"):
-                history = bool(re.match(r"#+\s+Clarifications\b", text, re.I))
+            heading = re.match(r"(#+)\s+(.*)", text)
+            if heading and (not history or len(heading[1]) <= history):  # a subheading stays inside
+                history = len(heading[1]) if re.match(r"Clarifications\b", heading[2], re.I) else 0
             if history or re.match(r"[-*]\s+(Merged|Clarification|Progress):", text):
                 continue
             named = sorted(set().union(*[numbers(m) for m in MENTION.findall(text)]) & tasks, key=float) \

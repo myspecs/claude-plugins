@@ -29,9 +29,11 @@
 #   --ci-ignored    policy.ci is `ignored`: leave GitHub's checks out, so no check ever prints a line.
 #                   The line then ends "failing=[] pending=0 ci=ignored".
 #   --once          exit 0 after the first printed change that shows a pull request. Run it as a
-#                   background Bash command: it has no 30-minute window and wakes the manager once.
+#                   background Bash command with `timeout: 7200000`, the longest allowed (a session
+#                   may stop it after 30 minutes without one): it wakes the manager once.
 #                   With --state <file>, the next run waits for the next change.
-#   --max-minutes   with --once: give up after <n> minutes with a "no-change" line (default 120).
+#   --max-minutes   with --once: give up after <n> minutes with a "no-change" line (default 110,
+#                   so that the line comes before the 2-hour limit of a background command).
 #   --rerequest     needs --reviewer. When the reviewer has reviewed an older head of an open,
 #                   non-draft PR and has no pending review request, run
 #                   `gh pr edit <n> --add-reviewer <reviewer>` once for the current head.
@@ -68,7 +70,7 @@ state=""
 parent=""
 ci_ignored=0
 once=0
-max_minutes=120
+max_minutes=110
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) since=${2:?--since needs a time}; shift 2 ;;
@@ -94,6 +96,7 @@ esac
 case "$interval" in ''|*[!0-9]*) echo "--interval must be whole seconds"; exit 2 ;; esac
 case "$max_minutes" in ''|*[!0-9]*) echo "--max-minutes must be whole minutes"; exit 2 ;; esac
 min_interval=${PR_WATCH_MIN_INTERVAL:-10}   # lowered only by the tests
+interval=$((10#$interval)) max_minutes=$((10#$max_minutes))   # "08" is eight, not a bad octal number
 [ "$interval" -ge "$min_interval" ] || interval=$min_interval
 if [ "$reviewer" = manager ]; then
   reviewer=""

@@ -155,6 +155,8 @@ class WatchScriptsTest(unittest.TestCase):
         self.assertTrue(lines[0].endswith("pending=0"))
         code, lines = self.pr_watch("--once", "--state", self.state, "--max-minutes", "0")
         self.assertEqual((code, lines), (3, ["no-change after 0 minutes"]))
+        code, lines = self.pr_watch("--once", "--state", self.state, "--max-minutes", "00", "--interval", "08")
+        self.assertEqual((code, lines), (3, ["no-change after 0 minutes"]))
 
     def test_check_wait_reads_only_trusted_results_for_the_head(self):
         head, other = "a" * 40, "b" * 40
@@ -163,15 +165,21 @@ class WatchScriptsTest(unittest.TestCase):
             return {"authorAssociation": who, "createdAt": at, "url": "u",
                     "body": f"## Independent check\r\n- Head: {sha}\r\n- Verdict: {verdict}\r\n"}
 
-        def wait(*comments):
+        def wait(*comments, args=()):
             with open(os.path.join(self.tmp, "comments.json"), "w") as f:
                 json.dump({"comments": list(comments)}, f)
-            return subprocess.run([CHECK_WAIT, self.clone, "7", head, "--interval", "1", "--max-minutes", "0"],
+            return subprocess.run([CHECK_WAIT, self.clone, "7", head, "--interval", "1", "--max-minutes", "0", *args],
                                   capture_output=True, text=True, env=self.env, timeout=20).returncode
 
         self.assertEqual(wait(comment(head, "pass")), 0)
         self.assertEqual(wait(comment(head, "pass"), comment(head, "fail", at="2026-12-24T11:00:00Z")), 1)
         self.assertEqual(wait(comment(other, "pass"), comment(head, "pass", who="NONE")), 3)
+        old_fail = comment(head, "fail")
+        since = ("--since", "2026-12-24T10:30:00Z")
+        self.assertEqual(wait(old_fail, args=since), 3)
+        self.assertEqual(wait(old_fail, comment(head, "pass", at="2026-12-24T11:00:00Z"), args=since), 0)
+        self.assertEqual(wait(old_fail, args=("--since", "yesterday")), 2)
+        self.assertEqual(wait(comment(head, "pass"), args=("--max-minutes", "08")), 0)
 
     def test_bad_interval_is_refused(self):
         # An empty value is refused by bash's ${2:?} (exit 1); malformed ones by the check (exit 2).

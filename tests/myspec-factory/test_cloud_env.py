@@ -58,6 +58,12 @@ class CloudEnvTest(unittest.TestCase):
         self.run_cmd("set", self.clone, "env_local")
         self.assertTrue(self.run_cmd("show", self.clone).stdout.endswith("effective env_local (local)\n"))
 
+    def test_unrecognised_id_hides_lower_layers(self):
+        self.put(os.path.join(self.home, "settings.json"), '{"remote": {"defaultEnvironmentId": "env_user"}}')
+        self.put(self.local, '{"remote": {"defaultEnvironmentId": "env_SECRET-b"}}')
+        self.assertEqual(self.run_cmd("show", self.clone).stdout, "local: unrecognised id\nuser env_user\n"
+                         "effective unknown (local: unrecognised id)\n")
+
     def test_refusals_write_nothing(self):
         self.assertEqual(self.run_cmd("set", self.clone, "ccpool_x1").returncode, 1)
         self.assertEqual(self.run_cmd("set", self.clone, "prod").returncode, 2)

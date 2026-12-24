@@ -7,7 +7,8 @@ Usage: cloud-env.py show <clone>
 Works on one key, remote.defaultEnvironmentId, and never prints anything else: settings files hold secrets.
 `show` prints one line per settings file that has the key, then the one that counts:
   local|project|user <id>
-  effective <id> (<layer>)   |   effective none
+  effective <id> (<layer>)   |   effective none   |   effective unknown (<layer>: unrecognised id)
+An id that is not env_... or ccpool_... is reported without its value; what Claude Code does with it is not documented.
 Local (.claude/settings.local.json) wins over project (.claude/settings.json), then user (~/.claude/settings.json).
 An organisation's managed settings win over all of them and are not read here. A self-hosted ccpool_ id in local or
 project settings is ignored by Claude Code, so it is shown as ignored.
@@ -21,6 +22,9 @@ import re
 import subprocess
 import sys
 import tempfile
+
+
+UNKNOWN = "unrecognised id"  # shown instead of the value
 
 
 def die(msg, code=1):
@@ -44,7 +48,9 @@ def read(path):
 def env_id(data):
     remote = data.get("remote")
     v = remote.get("defaultEnvironmentId") if isinstance(remote, dict) else None
-    return v if isinstance(v, str) and re.fullmatch(r"(env|ccpool)_\w+", v) else None
+    if v is None:
+        return None
+    return v if isinstance(v, str) and re.fullmatch(r"(env|ccpool)_\w+", v) else UNKNOWN
 
 
 def show(clone):
@@ -55,6 +61,10 @@ def show(clone):
                         ("user", os.path.join(home, "settings.json"))):
         v = env_id(read(path))
         if not v:
+            continue
+        if v == UNKNOWN:
+            print(f"{layer}: {UNKNOWN}")
+            effective = effective or f"unknown ({layer}: {UNKNOWN})"
             continue
         ignored = v.startswith("ccpool_") and layer != "user"
         print(f"{layer} {v}" + (" (ignored: self-hosted ids do not work in this file)" if ignored else ""))

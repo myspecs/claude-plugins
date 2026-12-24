@@ -16,7 +16,6 @@ The watch scripts live in the `watch` skill: `<plugin root>/skills/watch/scripts
 | `migration-check.py <clone> <base-ref> <head-ref>` | New migrations sort after every migration on the base, and applied ones are untouched (gate item 7 runs it; verifiers can too) |
 | `tasks-mark.py --file <tasks.md> --tasks 22,23 [--done] [--note "Merged: PR #n (sha)"]` | Adds indented notes (`Merged:`, `Clarification:`) in the local copy, keeping every other byte; `--done` flips `[ ]` or `[-]` to `[x]` only where the task board is off (§4) |
 | `clarify.py --file <requirements.md> --title … --text …` (or `--line "… {id} …"`) | Adds the next numbered entry to `## Clarifications` after the last one with the same letter, and updates `C1–Cn` range mentions |
-
 | `spec-scan.py --dir .specs/<bundle> --tasks 15,16` | After a merge: spec sentences that name a merged task or say something is not built yet (§4 step 3), read-only |
 
 The two document scripts edit the local copy under `.specs/<bundle>/`; you still upload it with `update_spec_file` and `expected_version`.
@@ -102,17 +101,18 @@ The tasks keep their assignee and `agent:<name>` label as a record of who built 
 
 Skip this section with `policy.ci: ignored`.
 
-A merge to the default branch starts the repository's push workflows. Run the tested script as one background Bash command rather than a Monitor or a loop written by hand: it can outlast a 30-minute Monitor window, and the only wake-up you need is its end.
+A merge to the default branch starts the repository's push workflows. Run the tested script as one background Bash command rather than a Monitor or a loop written by hand: the only wake-up you need is its end. Pass the `timeout`: it can take an hour, and without one a session may stop a background command after 30 minutes.
 
 ```
 Bash({
   command: "<plugin root>/skills/watch/scripts/postmerge-watch.sh <clone> <merge-sha> <base>",
   description: "Watch post-merge runs for PR #<n>",
-  run_in_background: true
+  run_in_background: true,
+  timeout: 7200000
 })
 ```
 
-Note the output file the result names. When the completion notice arrives, read only its last lines (`tail -n 3 <output file>`). When they hold none of `post-merge-complete`, `failed:` or `post-merge-watch-timeout`, the watch was stopped before the end (a session restart, TaskStop): the state is unknown, so check `gh run list --commit <merge-sha>` before acting. It exits by itself once the same finished set is seen on two polls in a row: `post-merge-complete` with exit 0 when every run succeeded (or was skipped), exit 1 with a `failed:` line when any run failed, and exit 3 (`post-merge-watch-timeout`) after 60 polls — which is also where a merge that triggers no push workflow ends, after `no runs yet`. A `github-unreachable` or `no runs yet` line is not a result — check `gh run list` directly before saying anything. Do not poll its output while it runs. The script counts only `push` and `workflow_run` runs on the base whose head is the merge commit: Dependabot and other `dynamic` runs, scheduled runs and tag-push runs that land on the same commit are ignored, so they never turn a green merge red. A deploy chained with `workflow_run` after another workflow may not carry that head, so check such deploys with `gh run list` when the repository has them. Report the outcome per workflow and say what actually shipped: a published package version and tag, which environments the deploy covers, and which are left to the normal release path. A red post-merge run is reported at once; send no new assignment that builds on it until it is understood.
+Note the output file the result names. When the completion notice arrives, read only its last lines (`tail -n 3 <output file>`). When they hold none of `post-merge-complete`, `failed:` or `post-merge-watch-timeout`, the watch was stopped before the end (a time limit, a session restart, TaskStop): the state is unknown, so check `gh run list --commit <merge-sha>` before acting. It exits by itself once the same finished set is seen on two polls in a row: `post-merge-complete` with exit 0 when every run succeeded (or was skipped), exit 1 with a `failed:` line when any run failed, and exit 3 (`post-merge-watch-timeout`) after 60 polls — which is also where a merge that triggers no push workflow ends, after `no runs yet`. A `github-unreachable` or `no runs yet` line is not a result — check `gh run list` directly before saying anything. Do not poll its output while it runs. The script counts only `push` and `workflow_run` runs on the base whose head is the merge commit: Dependabot and other `dynamic` runs, scheduled runs and tag-push runs that land on the same commit are ignored, so they never turn a green merge red. A deploy chained with `workflow_run` after another workflow may not carry that head, so check such deploys with `gh run list` when the repository has them. Report the outcome per workflow and say what actually shipped: a published package version and tag, which environments the deploy covers, and which are left to the normal release path. A red post-merge run is reported at once; send no new assignment that builds on it until it is understood.
 
 When every run is green, the merge frees work: the agent that delivered it is free for its next group, and groups in any queue that waited on this merge (including a planned split such as "PR 2 after PR 1 is merged and deployed") become ready. Hand over to `dispatch` §5 for every free agent: at `full` and `merge-on-gate` straight away when the group is the next one in the approved plan (at `full` also a rebalance or planned split), reporting the assignments together with the deploy result in one line each; at `ask-each`, or for an off-plan assignment below `full`, ask first. Work in a later milestone never starts this way; it waits for the milestone gate (§6), whose only exceptions at `full` are test-only follow-ups and a fix task for a reported defect (§2b).
 

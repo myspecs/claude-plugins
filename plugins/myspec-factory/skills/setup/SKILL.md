@@ -86,7 +86,7 @@ Cloud sessions run on Anthropic's infrastructure with a clone of the repository.
 
 `claude --cloud` starts each agent in the default cloud environment, which may belong to another project. Settle it once per clone and save it in the clone's own `.claude/settings.local.json`, so every agent started from it lands in the same place and nothing is committed. The script reads and writes only that one key and never prints the rest of the file:
 
-1. `python3 <this skill's base directory>/scripts/cloud-env.py show <clone>`: the environment each settings file names, and the one that counts.
+1. `python3 <this skill's base directory>/scripts/cloud-env.py show <clone>`: the environment each settings file names, and the one that counts. `effective unknown` means a file names an id in no known form: treat it as not set, and replace it in step 3 (a wrong id in the committed or user file is the user's to fix).
 2. Ask with `AskUserQuestion` which environment the factory's agents use. With `list_environments` in this session, offer the environments by name and id. Without it, offer: keep the effective one (Recommended when there is one), or choose another. To choose another, the user runs `/remote-env` in an interactive session; it saves the choice as the default for all their projects, so run `show` again, take the id from the `user` line, and tell them they can run `/remote-env` once more to put their old default back. The id may also be pasted. Never invent one.
 3. `cloud-env.py set <clone> <env_...>`, then `show` again: the `effective` line must name it.
 
