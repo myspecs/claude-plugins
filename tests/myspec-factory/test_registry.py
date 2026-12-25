@@ -77,8 +77,30 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("permit", "--remove", "1").stdout, "no standing permissions\n")
         self.assertEqual(self.run_cmd("policy-defaults", ok=False).returncode, 1)
 
+    def test_saved_permissions_change_only_through_permit(self):
+        shared = os.path.join(self.tmp.name, ".specs", "factory-policy.json")
+
+        def saved():
+            with open(shared) as f:
+                return json.load(f)["permissions"]
+
+        self.run_cmd("permit", "start milestone 2")
+        self.run_cmd("permit", "merge without asking")
+        old, self.file = self.file, os.path.join(self.tmp.name, ".specs", "next", "factory-sessions.json")
+        # A new run that takes over nothing can still remove a declined one, and adding one keeps the others.
+        self.assertEqual(self.run_cmd("permit", "--remove", "start  milestone 2").stdout, "no standing permissions\n")
+        self.assertEqual(saved(), ["merge without asking"])
+        self.run_cmd("permit", "add small tasks")
+        self.assertEqual(self.data()["policy"]["permissions"], ["add small tasks"])
+        self.assertEqual(saved(), ["merge without asking", "add small tasks"])
+        # The older run still lists the removed one; its other rules must not bring it back.
+        self.file = old
+        self.run_cmd("policy", "ci=ignored")
+        self.assertEqual(saved(), ["merge without asking", "add small tasks"])
+        self.assertEqual(self.run_cmd("permit", "--remove", "never given", ok=False).returncode, 1)
+
     def test_permit_refusals(self):
-        for args in ((), ("x", "--remove", "1"), (" ",), ("wss://h/x",)):
+        for args in ((), ("x", "--remove", "1"), (" ",), ("--remove", " "), ("wss://h/x",)):
             self.assertEqual(self.run_cmd("permit", *args, ok=False).returncode, 2, args)
         self.assertEqual(self.run_cmd("permit", "--remove", "1", ok=False).returncode, 1)
         self.assertEqual(self.run_cmd("policy", 'permissions=["x"]', ok=False).returncode, 2)

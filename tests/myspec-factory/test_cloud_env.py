@@ -78,6 +78,21 @@ class CloudEnvTest(unittest.TestCase):
             self.assertEqual(json.load(f), {"ci": "ignored"})
         self.assertEqual(self.run_cmd("set", self.clone, "default").returncode, 1)  # a saved id would still win
 
+    def test_default_is_refused_while_a_settings_file_names_an_environment(self):
+        project, user = os.path.join(self.clone, ".claude", "settings.json"), os.path.join(self.home, "settings.json")
+        for path, layer in ((project, "project"), (user, "user")):
+            self.put(path, '{"remote": {"defaultEnvironmentId": "env_x"}}')
+            r = self.run_cmd("set", self.clone, "default")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(f"the {layer} settings", r.stderr)
+            self.assertFalse(os.path.exists(self.choice))
+            os.unlink(path)
+        self.put(project, '{"remote": {"defaultEnvironmentId": "ccpool_x"}}')  # Claude Code ignores this one
+        self.assertEqual(self.run_cmd("set", self.clone, "default").returncode, 0)
+        self.assertIn("choice default\n", self.run_cmd("show", self.clone).stdout)
+        self.put(user, '{"remote": {"defaultEnvironmentId": "env_x"}}')  # named later: the choice no longer holds
+        self.assertTrue(self.run_cmd("show", self.clone).stdout.endswith("effective env_x (user)\n"))
+
     def test_default_needs_an_ignored_file(self):
         self.put(os.path.join(self.clone, ".gitignore"), "")
         self.assertEqual(self.run_cmd("set", self.clone, "default").returncode, 1)

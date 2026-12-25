@@ -219,7 +219,7 @@ When the Software Factory Manager tells you PR #<p> merged without this one (Git
 4. Confirm the base is <default branch> (`gh pr edit <n> --base <default branch>` if not), get CI green, re-request review, and update the Factory report.
 
 ## Release hold
-This assignment's change may merge only after <the condition, for example "PR #<p> (<sha>) is released to production">. Open the pull request as a draft whose description starts with the line `HOLD: merge only after <the condition>`, and keep it a draft. Everything else goes on as usual (green CI, the review round, the Factory report). The Software Factory Manager lifts the hold: when it tells you the condition is met, remove the HOLD line, mark the pull request ready (`gh pr ready <n>`), and re-request review.
+This assignment's change may merge only after <the condition, for example "PR #<p> (<sha>) is released to production", or "milestone <M> gate passed" for work built ahead>. Open the pull request as a draft whose description starts with the line `HOLD: merge only after <the condition>`, and keep it a draft. Everything else goes on as usual (green CI, the review round, the Factory report). The Software Factory Manager lifts the hold: when it tells you the condition is met, remove the HOLD line, mark the pull request ready (`gh pr ready <n>`), and re-request review.
 ```
 
 ## Single-task assignment

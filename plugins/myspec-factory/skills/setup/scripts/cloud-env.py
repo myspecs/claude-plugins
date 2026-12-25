@@ -9,7 +9,8 @@ Works on one settings key, remote.defaultEnvironmentId, and never prints anythin
 `show` prints one line per settings file that has the key, then the one that counts:
   local|project|user <id>
   effective <id> (<layer>)   |   effective none   |   effective unknown (<layer>: unrecognised id)
-  choice default             only when the user chose to keep the account's default environment for this clone
+  choice default             only when the user chose to keep the account's default environment for this clone,
+                             and no settings file names another one (then that one counts, and the choice is moot)
 An id that is not env_... or ccpool_... is reported without its value; what Claude Code does with it is not documented.
 Local (.claude/settings.local.json) wins over project (.claude/settings.json), then user (~/.claude/settings.json).
 An organisation's managed settings win over all of them and are not read here. A self-hosted ccpool_ id in local or
@@ -17,7 +18,8 @@ project settings is ignored by Claude Code, so it is shown as ignored.
 `set` writes the key into <clone>/.claude/settings.local.json and keeps every other setting. It refuses a ccpool_ id
 (pass --environment when starting an agent instead), a file that is not valid JSON, and a file git does not ignore.
 `set <clone> default` changes no settings file: it records the answer as "cloud_env": "default" in
-<clone>/.specs/factory-policy.json, so nobody asks again. Saving an environment id later removes it.
+<clone>/.specs/factory-policy.json, so nobody asks again. Saving an environment id later removes it. It is refused
+while any of the three settings files names an environment, because agents would start in that one.
 Exit codes: 0 done, 1 refused or unreadable, 2 usage error.
 """
 import json
@@ -57,25 +59,29 @@ def env_id(data):
     return v if isinstance(v, str) and re.fullmatch(r"(env|ccpool)_\w+", v) else UNKNOWN
 
 
-def show(clone):
+def layers(clone):
+    """The settings files that name an environment, the winning one first: (layer, id, ignored)."""
     home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-    effective = None
     for layer, path in (("local", os.path.join(clone, ".claude", "settings.local.json")),
                         ("project", os.path.join(clone, ".claude", "settings.json")),
                         ("user", os.path.join(home, "settings.json"))):
         v = env_id(read(path))
-        if not v:
-            continue
+        if v:
+            yield layer, v, v.startswith("ccpool_") and layer != "user"
+
+
+def show(clone):
+    effective = None
+    for layer, v, ignored in layers(clone):
         if v == UNKNOWN:
             print(f"{layer}: {UNKNOWN}")
             effective = effective or f"unknown ({layer}: {UNKNOWN})"
             continue
-        ignored = v.startswith("ccpool_") and layer != "user"
         print(f"{layer} {v}" + (" (ignored: self-hosted ids do not work in this file)" if ignored else ""))
         if not ignored and effective is None:
             effective = f"{v} ({layer})"
     print(f"effective {effective or 'none'}")
-    if read(choice_path(clone)).get("cloud_env") == "default":
+    if effective is None and read(choice_path(clone)).get("cloud_env") == "default":
         print("choice default")
 
 
@@ -93,9 +99,10 @@ def save_choice(clone, keep_default):
     if keep_default:
         if not ignored_by_git(clone, path):
             die(f"git does not ignore {path}; add .specs/ to .gitignore first")
-        if env_id(read(os.path.join(clone, ".claude", "settings.local.json"))):
-            die("this clone's .claude/settings.local.json names an environment; the user removes "
-                "remote.defaultEnvironmentId there first")
+        named = next((layer for layer, _, ignored in layers(clone) if not ignored), None)
+        if named:
+            die(f"the {named} settings name an environment, and agents would start in that one (see `show`); save "
+                "the id to use with `set <clone> <env_...>`, or the user removes remote.defaultEnvironmentId there")
         data["cloud_env"] = "default"
     elif data.pop("cloud_env", None) is None:
         return

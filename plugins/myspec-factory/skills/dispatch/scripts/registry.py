@@ -59,9 +59,11 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
   registry.py stream-seq --file F N                      sets stream.last_seq only when N is greater
   registry.py policy --file F key=value ...              true/false -> bool, digits -> int, [..] -> JSON list
         also saves the run rules (not team_size) in .specs/factory-policy.json, the repository's last answers
-  registry.py permit --file F "text" | --remove N        add a standing permission the user gave in the
-        conversation that no run rule expresses, in their words (or drop number N), and print the numbered
-        list; kept under policy.permissions and saved with the last answers
+  registry.py permit --file F "text" | --remove N|"text"
+        add a standing permission the user gave in the conversation that no run rule expresses, in their
+        words, and print this run's numbered list. It is kept under policy.permissions and in the last
+        answers. --remove drops it from both: by its number in this run's list, or by its text, which also
+        works for a saved one this run never took over
   registry.py policy-defaults --file F                   print those last answers as key=value lines (one
         `permission=<text>` line each), for the next run to confirm; exit 1 when there are none. F need
         not exist yet
@@ -106,7 +108,7 @@ POLICY_VALUES = {"ci": ("required", "ignored"), "run_mode": ("standard", "light"
                  "cloud_dispatch": ("allowed", "not-allowed"), "minor_defaults": ("owner", "manager"),
                  "autonomy": ("ask-each", "merge-on-gate", "full", "whole-plan"),
                  "follow_ups": ("ask", "small")}
-POLICY_SAVED = tuple(POLICY_VALUES) + ("reviewer", "merge_method", "permissions")
+POLICY_SAVED = tuple(POLICY_VALUES) + ("reviewer", "merge_method", "permissions")   # permissions: only cmd_permit writes them
 LADDER = (("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh"))
 AGENT_RE = re.compile(r"^a[1-9][0-9]*$")
 
@@ -655,23 +657,35 @@ def cmd_policy(a):
 
 def cmd_permit(a):
     if (a.text is None) == (a.remove is None):
-        die("give either the permission's text or --remove N", 2)
-    guard(a.text)
-    data = load(a.file, create=a.remove is None)
-    pol = data.setdefault("policy", {})
-    items = pol.setdefault("permissions", [])
-    if a.remove is not None:
-        if not 1 <= a.remove <= len(items):
-            die(f"no permission number {a.remove}; there are {len(items)}")
-        items.pop(a.remove - 1)
+        die("give either the permission's text or --remove N|\"text\"", 2)
+    guard(a.text, a.remove)
+    text = " ".join((a.text if a.remove is None else a.remove).split())
+    if not text:
+        die("the permission's text is empty", 2)
+    data = load(a.file, create=True)
+    items = list((data.get("policy") or {}).get("permissions") or [])
+    # The saved list belongs to the repository, not to this run: change one entry, never copy the run's list over it.
+    path = shared_policy_path(a.file) if is_registry_path(a.file) else None
+    saved = read_shared_policy(path) if path else {}
+    kept = list(saved.get("permissions") or [])
+    if a.remove is None:
+        items += [text] if text not in items else []
+        kept += [text] if text not in kept else []
     else:
-        text = " ".join(a.text.split())
-        if not text:
-            die("the permission's text is empty", 2)
-        if text not in items:
-            items.append(text)
-    save(a.file, data)
-    save_shared_policy(a.file, pol)
+        if text.isdigit():
+            if not 1 <= int(text) <= len(items):
+                die(f"no permission number {text}; there are {len(items)}")
+            text = items[int(text) - 1]
+        elif text not in items and text not in kept:
+            die(f"no such permission in this run or in the saved answers: {text!r}")
+        items = [t for t in items if t != text]
+        kept = [t for t in kept if t != text]
+    if items != ((data.get("policy") or {}).get("permissions") or []):
+        data.setdefault("policy", {})["permissions"] = items
+        save(a.file, data)
+    if path and kept != (saved.get("permissions") or []):
+        saved["permissions"] = kept
+        save(path, saved)
     for n, text in enumerate(items, 1):
         print(f"{n}. {text}")
     if not items:
@@ -682,7 +696,7 @@ def save_shared_policy(registry_file, pol):
     if is_registry_path(registry_file):
         path = shared_policy_path(registry_file)
         saved = read_shared_policy(path)
-        saved.update({k: pol[k] for k in POLICY_SAVED if k in pol})
+        saved.update({k: pol[k] for k in POLICY_SAVED if k in pol and k != "permissions"})
         save(path, saved)
 
 
@@ -968,7 +982,7 @@ def main():
 
     s = sub.add_parser("permit", parents=[common])
     s.add_argument("text", nargs="?")
-    s.add_argument("--remove", type=int, metavar="N")
+    s.add_argument("--remove", metavar="N|TEXT")
     s.set_defaults(fn=cmd_permit)
 
     s = sub.add_parser("policy-defaults", parents=[common])

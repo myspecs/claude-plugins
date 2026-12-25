@@ -20,9 +20,9 @@ Do the whole gate in one pass, in parallel where the steps are independent, and 
 At every level, both hold:
 
 - the full suite exits 0. When it does not and a test looks unreliable, run the whole suite once more; a second run that does not exit 0 stops the run for the user;
-- the convergence check reports no criterion that contradicts the spec and no Clarification the code breaks. A missing or partial criterion does not stop the run: its follow-up task completes what the user already approved, so add it to the convergence section and assign it first.
+- the convergence check reports no criterion that contradicts the spec and no Clarification the code breaks. A missing or partial criterion does not fail the gate. At `whole-plan` its follow-up task completes what the user already approved: add it to the convergence section and assign it first. At the other levels it goes into step 5's question, like every follow-up that changes production code.
 
-Then merge what was held for this gate (`integrate` §3). At `whole-plan`, go on without a question: assign the follow-ups the plan's approval covers (the dispatch skill's `references/session-registry.md`, Run policy) and the next milestone's groups, and send the user the summary: what merged, what the gate found, what starts now, what waits for them. Put the drafted reconciliation and every other follow-up to the user in one question, and go on with the work that does not depend on the answer; a group that builds on a sentence the reconciliation would change waits.
+Then lift the holds that name this gate and merge those pull requests (`integrate` §3); an assignment that has no pull request yet is told that its hold is gone. At `whole-plan`, go on without a question: assign the follow-ups the plan's approval covers (the dispatch skill's `references/session-registry.md`, Run policy) and the next milestone's groups, and send the user the summary: what merged, what the gate found, what starts now, what waits for them. Put the drafted reconciliation and every other follow-up to the user in one question, and go on with the work that does not depend on the answer; a group that builds on a sentence the reconciliation would change waits.
 
 When the gate did not pass, stop new assignments and merges of the next milestone, say why, and ask, at every level.
 

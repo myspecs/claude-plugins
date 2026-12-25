@@ -161,9 +161,9 @@ class WatchScriptsTest(unittest.TestCase):
     def test_check_wait_reads_only_trusted_results_for_the_head(self):
         head, other = "a" * 40, "b" * 40
 
-        def comment(sha, verdict, who="OWNER", at="2026-12-24T10:00:00Z"):
+        def comment(sha, verdict, who="OWNER", at="2026-12-24T10:00:00Z", full="npm run check -> exit 0, 5 passed"):
             return {"authorAssociation": who, "createdAt": at, "url": "u",
-                    "body": f"## Independent check\r\n- Head: {sha}\r\n- Verdict: {verdict}\r\n"}
+                    "body": f"## Independent check\r\n- Head: {sha}\r\n- Verdict: {verdict}\r\n- Full check: {full}\r\n"}
 
         def wait(*comments, args=()):
             with open(os.path.join(self.tmp, "comments.json"), "w") as f:
@@ -173,6 +173,9 @@ class WatchScriptsTest(unittest.TestCase):
 
         self.assertEqual(wait(comment(head, "pass")), 0)
         self.assertEqual(wait(comment(head, "unfinished")), 3)
+        for full in ("npm run check -> exit 1, 3 failed. **There is no exit 0 run.**", "npm run check -> exit 01", "ok"):
+            self.assertEqual(wait(comment(head, "pass", full=full)), 3, full)
+        self.assertEqual(wait(comment(head, "pass", full="npm run check -> exit 0")), 0)
         self.assertEqual(wait(comment(head, "pass"), comment(head, "fail", at="2026-12-24T11:00:00Z")), 1)
         self.assertEqual(wait(comment(other, "pass"), comment(head, "pass", who="NONE")), 3)
         old_fail = comment(head, "fail")
