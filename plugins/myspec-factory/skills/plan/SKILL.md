@@ -69,7 +69,7 @@ Use `gh pr list --state open --json number,title,headRefName,labels,statusCheckR
 
 ## 3. Group, weigh and divide
 
-1. Take every not-done task of the current milestone that is not in flight. Ready tasks start groups; a waiting task joins the group of the tasks it waits on when they can all be done by one agent without waiting for a merge.
+1. Take every not-done task of the current milestone that is not in flight. With `autonomy: whole-plan`, do this for every milestone in turn, because the user approves the whole plan at once; later milestones are a draft that you refresh when they start. Ready tasks start groups; a waiting task joins the group of the tasks it waits on when they can all be done by one agent without waiting for a merge.
 2. For each, list the solution modules and likely files: the `_Requirements:_` ids map to modules in `solution.md`; the task's implementation details name files.
 3. Group them with the rules in the `dispatch` skill's §0: a dependency chain, tasks that share a module or file, and tasks for the same requirement or feature go to one group (one assignment, one branch, one pull request). Tasks that share a module or file are never in two groups. A task gets a group of its own only when nothing relates to it. Groups stay inside the current milestone and inside any split `tasks.md` declares. Weigh each group (`dispatch` §0: Small 1, Medium 2, Large 3).
 4. Propose the team size: how many groups can run at the same time (no unmerged dependency between them), never more than the work fills, and say why (`dispatch` §0b). The user decides `policy.team_size`.

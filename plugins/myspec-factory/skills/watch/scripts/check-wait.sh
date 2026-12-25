@@ -12,12 +12,16 @@
 #   --max-minutes   give up after <n> minutes (default 90).
 #
 # A result is a pull request comment by the owner, a member or a collaborator whose first line is
-# "## Independent check" and that has the lines "- Head: <head-sha>" and "- Verdict: pass" or
-# "- Verdict: fail". Comments about another head, or by anyone else, are ignored. The newest wins.
+# "## Independent check" and that has the lines "- Head: <head-sha>" and "- Verdict: pass",
+# "- Verdict: fail" or "- Verdict: unfinished" (something it had to check did not get done). Comments about
+# another head, or by anyone else, are ignored. The newest wins. A pass also needs the line
+# "- Full check: <command> -> exit 0, ...": with another exit code, or without that line, it proves nothing yet.
 #
 # Lines and exit codes:
 #   <time> check PR #<n> <head8> verdict=pass <comment url>   exit 0
+#   <time> check PR #<n> <head8> verdict=pass full-check=not-clean <comment url>   exit 3: not a pass yet
 #   <time> check PR #<n> <head8> verdict=fail <comment url>   exit 1
+#   <time> check PR #<n> <head8> verdict=unfinished <comment url>   exit 3: no result, not a pass
 #   <time> github-unreachable (gh pr view)                     printed once per outage; keeps polling
 #   <time> check-wait-timeout after <n> minutes                exit 3: no result, not a pass
 # Works with macOS bash 3.2.
@@ -57,7 +61,7 @@ jq_check='[.comments[]
   | select(.createdAt >= "'"$since"'")
   | (.body | split("\n") | map(sub("\\s+$"; ""))) as $l
   | select($l[0] == "## Independent check" and ($l | index("- Head: '"$head"'")) != null)
-  | {v: (if ($l | index("- Verdict: fail")) then "fail" elif ($l | index("- Verdict: pass")) then "pass" else "" end), url, createdAt}
+  | {v: (if ($l | index("- Verdict: fail")) then "fail" elif ($l | index("- Verdict: pass")) then (if any($l[]; test("^- Full check: .*(->|→) exit 0([^0-9]|$)")) then "pass" else "pass full-check=not-clean" end) elif ($l | index("- Verdict: unfinished")) then "unfinished" else "" end), url, createdAt}
   | select(.v != "")] | sort_by(.createdAt) | last // empty | "\(.v) \(.url)"'
 
 started=$(date +%s)
@@ -67,7 +71,7 @@ while true; do
     fails=0
     if [ -n "$out" ]; then
       echo "$(date -u +%H:%M:%SZ) check PR #$pr $(printf '%s' "$head" | cut -c1-8) verdict=$out"
-      case "$out" in pass*) exit 0 ;; *) exit 1 ;; esac
+      case "$out" in "pass full-check="*|unfinished*) exit 3 ;; pass*) exit 0 ;; *) exit 1 ;; esac
     fi
   else
     fails=$((fails + 1))

@@ -8,7 +8,7 @@ user-invocable: false
 
 The manager runs a **team**: `policy.team_size` engineer agents, each one long-lived Claude Code session for the whole run. The manager divides the work evenly between them, keeps each agent's queue, and hands an agent one group of related tasks at a time (an **assignment**: one branch, one pull request). Agents work in parallel; when one runs dry, the manager rebalances.
 
-Inputs: the team plan from the `plan` skill (groups, weights, queues), the task board, and the run `policy` in `.specs/<bundle>/factory-sessions.json` (team size, cloud allowed, autonomy level). At `ask-each` and `merge-on-gate`, confirm the team plan (agents, queues, rungs, cost) with one `AskUserQuestion` before starting agents, and confirm each later assignment with the user only at `ask-each` or when it is not the next group of the approved plan (§5); at `full`, start and assign without asking and report what you did. References: agent brief and assignment message `references/worker-brief.md`; paths `references/cloud-vs-local.md`; model and effort `references/model-and-effort.md`; registry `references/session-registry.md`; session tools for cloud agents `references/cloud-agent-tools.md`; agent ↔ manager channel the `board` skill. Scripts: `<plugin root>/skills/dispatch/scripts/` (`build-brief.py`, `registry.py`) and `<plugin root>/skills/watch/scripts/`, where the plugin root is two directories above this skill's base directory.
+Inputs: the team plan from the `plan` skill (groups, weights, queues), the task board, and the run `policy` in `.specs/<bundle>/factory-sessions.json` (team size, cloud allowed, autonomy level). At `ask-each` and `merge-on-gate`, confirm the team plan (agents, queues, rungs, cost) with one `AskUserQuestion` before starting agents, and confirm each later assignment with the user only at `ask-each` or when it is not the next group of the approved plan (§5); at `full`, start and assign without asking and report what you did; at `whole-plan`, confirm once, with the plan of all milestones, then the same as `full` (`references/session-registry.md`, Run policy). References: agent brief and assignment message `references/worker-brief.md`; paths `references/cloud-vs-local.md`; model and effort `references/model-and-effort.md`; registry `references/session-registry.md`; session tools for cloud agents `references/cloud-agent-tools.md`; agent ↔ manager channel the `board` skill. Scripts: `<plugin root>/skills/dispatch/scripts/` (`build-brief.py`, `registry.py`) and `<plugin root>/skills/watch/scripts/`, where the plugin root is two directories above this skill's base directory.
 
 ## 0. Group related tasks
 
@@ -25,7 +25,7 @@ Always give one assignment as many related tasks as it can take: one group, one 
 
 Limits that always win over grouping:
 
-- Never cross a milestone. A group holds tasks of the current milestone only; the next one waits for the milestone gate.
+- Never cross a milestone. A group holds tasks of one milestone only. The next milestone's groups wait for the milestone gate, unless §0c lets them start ahead of it.
 - Keep a split that `tasks.md` declares (for example "PR 2 after PR 1 is merged and deployed"); group only inside each declared part. An older bundle's `## Branch Plan` (written by myspec-factory 1.x) declares its lanes: each lane is one group.
 - Decision tasks get no assignment (`plan` §3b).
 - A contract freeze task that several groups build on goes first, alone or with its own chain, unless those groups merge into one.
@@ -39,7 +39,7 @@ This section is the one source of truth for team size, division and rebalancing.
 
 **Team size.** The user sets `policy.team_size` at run start (the output style's run loop). Recommend the number of groups that can run at the same time in the current milestone (groups with no unmerged dependency on each other), capped by what the user is willing to spend; never start an agent whose queue would be empty. A small change is one agent.
 
-**Division**, once per milestone (at run start, then after each milestone gate):
+**Division**, once per milestone (at run start, then after each milestone gate, or before it when §0c applies; at `whole-plan`, draft all milestones at run start and refresh each one when it starts):
 
 1. Order the groups: a group others depend on comes first, then by milestone, then by lowest task number.
 2. Take them in that order. A group that depends on a group already in an agent's queue goes to that agent (chain affinity) unless that would put the agent more than 3 (one Large task) above the average load; otherwise it goes to the agent with the lowest load (ties: the lowest agent number).
@@ -48,13 +48,24 @@ This section is the one source of truth for team size, division and rebalancing.
 
 **The manager keeps the queues; agents see one assignment at a time.** An agent's brief carries only its first group; each later group arrives as an assignment message when the agent is free (§5). Queues are a plan, so they can change: a spec change, a failed group, or rebalancing.
 
-**When an agent is free.** An agent is free when you are confident in its current pull request — open, CI green (with `ci: ignored`, `check_sha` covers the head), your verification of its head passed (`verified_sha` is the head) and the review requested (not with `reviewer: manager`); the review may still be running (review fixes come first) — or when it has merged. Then:
+**When an agent is free.** An agent is free when you are confident in its current pull request — open, CI green (with `ci: ignored`, `check_sha` covers the head, or its separate check is running on this head), your verification of its head passed (`verified_sha` is the head) and the review requested (not with `reviewer: manager`); the review, or with `ci: ignored` the separate check, may still be running (fixes come first) — or when it has merged. Then:
 
 1. Its next queued group whose dependencies are all merged, or depend only on this agent's own open pull requests, is its next assignment. Stack it on the agent's open pull request only when it builds on it (depends on it or touches the same files): the assignment carries `## Stacked on PR #<p>`, and integrate links the two into a native GitHub stack. Otherwise it starts from the default branch, so it can merge on its own.
 2. Nothing ready in its queue: **rebalance**. Take the heaviest group that is ready and not started from the queue of the agent with the highest remaining load, provided the free agent's rung is at least that group's rung: `registry.py … move --group <tasks> --to a<k>`, then assign it. Log the move in `factory-run.md` and update both agents' board cards.
-3. Nothing ready anywhere (everything left waits on another agent's unmerged pull request, or the milestone is done): the agent stays idle (`registry.py … agent --agent a<k> status=idle`). It costs nothing while idle; the next merge or the milestone gate wakes it with an assignment.
+3. Nothing ready anywhere (everything left waits on another agent's unmerged pull request, or the milestone is done): look at the next milestone (§0c). Nothing there either: the agent stays idle (`registry.py … agent --agent a<k> status=idle`). It costs nothing while idle; the next merge or the milestone gate wakes it with an assignment.
 
 At most three assignments are open per agent (unmerged pull requests plus the group in progress), and only one of them in progress. Never give a free agent a group that another agent's in-flight assignment shares a file with; §0 already puts such tasks in one group.
+
+## 0c. Build ahead while the milestone's last pull requests are checked
+
+A review or a separate check can take an hour, and an agent need not wait for it. When every task left in the current milestone is merged or in an open pull request you verified, a free agent may start a group of the next milestone:
+
+1. **Permission.** At `whole-plan` it is given. At the other levels ask now, not after the last merge: "The last pull requests of milestone <M> are in their checks. May the agents start milestone <M+1> meanwhile?" That yes is the milestone question's answer too, so the gate does not ask it again. Convergence follow-ups never start this way; they come out of the gate.
+2. **Which group.** One whose dependencies are all merged or in this agent's own open pull requests, and that shares no file with another agent's open pull request. Divide the next milestone first (§0b) so the queues exist. Stack on the agent's open pull request only when the group builds on it (§0b item 1); otherwise start from the default branch. Not when an open check covers something the group would build on and the check already reported a problem.
+3. **The gate keeps its meaning.** The assignment carries a release hold until then, so `gate.py` fails its pull request and a shift skips it: give the assignment message the brief's `## Release hold` section with the condition `milestone <M> gate passed` (the pull request stays a draft that starts with `HOLD: merge only after milestone <M> gate passed`), and `registry.py … set --assignment <id> hold_until="milestone <M> gate passed"`. Verify and check the pull request as usual; `integrate` §3 says when to lift the hold.
+4. **When a check fails**, its fix comes first: the agent commits its work in progress, fixes the earlier pull request, then goes back (the brief's `## Working on several assignments`), and a stacked branch rebases on the fix.
+
+The limit of three open assignments per agent holds here too.
 
 ## 1. The agent brief and the assignment message
 
@@ -97,7 +108,7 @@ Before the first agent starts, in the **local clone of the target repository** (
 0. The run rules are answered and recorded under `policy` (the output style's run loop step 2). Without them, start nothing and run no build or test.
 1. `cd <clone> && git remote -v && git status -sb` — confirm it is the right repository and note the branch. Ask the user for the path when no clone is at hand; never dispatch from a directory whose remote you have not just read. The clone must be a folder Claude Code already trusts (opened once interactively): `claude --cloud` stops at the folder-trust dialog in an untrusted folder, such as a fresh clone in the scratchpad.
 2. Confirm the base branch is pushed: `git fetch origin <base> && git rev-parse HEAD origin/<base>`. The cloud clones the GitHub remote, not the local checkout, so unpushed commits and uncommitted files do not reach an agent — say so when the checkout is dirty.
-3. Check which cloud environment the agents will get: `python3 <plugin root>/skills/setup/scripts/cloud-env.py show <clone>`. No `local` line, and no self-hosted environment agreed for this run: settle it with the user as the `setup` skill §3a says.
+3. Check which cloud environment the agents will get: `python3 <plugin root>/skills/setup/scripts/cloud-env.py show <clone>`. No `local` line, no `choice default` line, and no self-hosted environment agreed for this run: settle it with the user as the `setup` skill §3a says.
 4. Write each brief and assignment message to a file in the scratchpad. They are passed as `"$(cat <file>)"`, never inlined.
 5. Once per run, before the first agent starts: check which session tools this session has (`references/cloud-agent-tools.md` § Check what this session has), and find the repository's factory board (`registry.py … board`, then `Artifact` `list`) and start the run on it; publish one only when none exists (`board` skill §1-§3). No Artifact tools, or a refused publish: run without a board and drop the brief's `## Factory board` section.
 
@@ -177,7 +188,7 @@ The one thing an agent may do before the spec gate passes, and only when the use
 
 ## 5. Next assignments
 
-Whenever an agent becomes free (§0b): at `full` and `merge-on-gate`, send the next group from its queue in the team plan the user approved straight away, with a one-line notice; ask first only at `ask-each`, or when the group is not the planned one (a rebalance, a re-grouping, a group added since the approval):
+Whenever an agent becomes free (§0b): at `merge-on-gate` and above, send the next group from its queue in the team plan the user approved straight away, with a one-line notice; ask first only at `ask-each`, or, below `full`, when the group is not the planned one (a rebalance, a re-grouping, a group added since the approval). A small follow-up under `follow_ups: small` and what a standing permission covers need no question at any level (`references/session-registry.md`, Run policy):
 
 1. Pick the group (§0b), build the assignment message (§1) into `<scratchpad>/a<k>-<n>.md`.
 2. With a board, write an `assign` entry in `mail/sfm~w:a<k>` (assignment id, tasks, branch; the text stays short, the full message goes in the doorbell) and update `board/w:a<k>` (`assignment`, `queue`).
@@ -186,7 +197,7 @@ Whenever an agent becomes free (§0b): at `full` and `merge-on-gate`, send the n
 5. Claim it on MySpec's task board: `set_task_status` with the group's `task_ids`, `status: in_progress` and `expected_versions` from `list_tasks`, then `update_tasks` with `assignee_user_id: "me"` (the account running the factory) and `add_labels: ["agent:<name>"]`. The `agent:` label is the ownership signal both plugins honour: the `myspec-mcp:implement` skill never picks up a `[-]` task that carries one, so a collaborator does not build it twice. The manager is still the only writer of `tasks.md`; agents never change a status. Where the task board is off, skip this step.
 6. Release what is no longer being built: whenever a group's tasks leave an agent without being done (the group is stopped after a second failure, re-grouped, dropped at a spec change, or left open when the run closes), `set_task_status` them back to `pending`, then `update_tasks` with `assignee_user_id: null` and `remove_labels: ["agent:<name>"]`. A task that moves to a replacement session keeps its claim (same name, same label).
 
-Run the `integrate` skill for each pull request as it becomes ready; merge any ready pull request that depends on no unmerged one straight away. A pushed branch is not a finished assignment: agents keep committing after the first push, so wait for the pull request, or for commits to have stopped. The milestone gate (`integrate` §6) runs when the milestone's last task is `[x]`; during it every agent idles, and after the user's answer the same agents get the next milestone's groups (§0b, divided again).
+Run the `integrate` skill for each pull request as it becomes ready; merge any ready pull request that depends on no unmerged one straight away. A pushed branch is not a finished assignment: agents keep committing after the first push, so wait for the pull request, or for commits to have stopped. The milestone gate (`integrate` §6) runs when the milestone's last task is `[x]`; during it agents idle unless they already build ahead (§0c), and after it passed (below `whole-plan`: after the user's yes) the same agents get the next milestone's groups (§0b, divided again).
 
 ## Channels to a running agent
 

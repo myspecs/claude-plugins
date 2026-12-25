@@ -14,4 +14,4 @@ When an agent or verifier finds a confirmed defect in code that already merged (
 1. File a GitHub issue for it, or link the existing one, and cite it next to the pinned test.
 2. Merge the pinning pull request if it is otherwise ready; the skipped test documents the bug. The pin alone is not a reason to hold it, and a Factory report `DEFECT:` line (the agent brief's protocol for this case) does not count as a `BLOCKED:` line for gate item 6.
 3. Add a fix task in a new `## Milestone <next>` section of `tasks.md` (headings and numbering per §4c), depending on the pinning task.
-4. Queue the fix task on the least-loaded agent whose rung fits it (`dispatch` §0b). At `full`, assign it after one notice to the owner; at the other levels, ask first.
+4. Queue the fix task on the least-loaded agent whose rung fits it (`dispatch` §0b). At `full` and `whole-plan`, assign it after one notice to the owner; at the other levels, ask first.

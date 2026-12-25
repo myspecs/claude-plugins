@@ -59,13 +59,19 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
   registry.py stream-seq --file F N                      sets stream.last_seq only when N is greater
   registry.py policy --file F key=value ...              true/false -> bool, digits -> int, [..] -> JSON list
         also saves the run rules (not team_size) in .specs/factory-policy.json, the repository's last answers
-  registry.py policy-defaults --file F                   print those last answers as key=value lines, for the
-        next run to confirm; exit 1 when there are none. F need not exist yet
+  registry.py permit --file F "text" | --remove N|"text"
+        add a standing permission the user gave in the conversation that no run rule expresses, in their
+        words, and print this run's numbered list. It is kept under policy.permissions and in the last
+        answers. --remove drops it from both: by its number in this run's list, or by its text, which also
+        works for a saved one this run never took over
+  registry.py policy-defaults --file F                   print those last answers as key=value lines (one
+        `permission=<text>` line each), for the next run to confirm; exit 1 when there are none. F need
+        not exist yet
   registry.py init --file F [--project-id P]             create the registry, or set its project id
   registry.py contract --file F key "text"               sets contract_notes[key]
   registry.py log --run-log .specs/<bundle>/factory-run.md "text"   appends "- <ISO now> text"
 
-A missing registry is created by init, policy, contract, artifact, stream and add-agent (with a note on
+A missing registry is created by init, policy, permit, contract, artifact, stream and add-agent (with a note on
 stderr) when F is .specs/<bundle>/factory-sessions.json; `name` treats it as empty.
 
 Agent SEL: a slot (a1: its live session), the agent's name (Ada, any case), a worker id (w:a1, w:a1.r2), a session id (session_...,
@@ -100,8 +106,9 @@ SET_KEYS = ("status", "pr", "branch", "title", "autofix", "verified_sha", "check
 POLICY_VALUES = {"ci": ("required", "ignored"), "run_mode": ("standard", "light"),
                  "local_work": ("allowed", "read-only"), "small_fixes": ("same-pr", "separate"),
                  "cloud_dispatch": ("allowed", "not-allowed"), "minor_defaults": ("owner", "manager"),
-                 "autonomy": ("ask-each", "merge-on-gate", "full")}
-POLICY_SAVED = tuple(POLICY_VALUES) + ("reviewer", "merge_method")
+                 "autonomy": ("ask-each", "merge-on-gate", "full", "whole-plan"),
+                 "follow_ups": ("ask", "small")}
+POLICY_SAVED = tuple(POLICY_VALUES) + ("reviewer", "merge_method", "permissions")   # permissions: only cmd_permit writes them
 LADDER = (("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh"))
 AGENT_RE = re.compile(r"^a[1-9][0-9]*$")
 
@@ -365,7 +372,10 @@ def cmd_show(a):
         return
     print(f"bundle={data.get('bundle', '-')} project_id={data.get('project_id', '-')}")
     for k, v in (data.get("policy") or {}).items():
-        if not isinstance(v, (dict, list)):
+        if k == "permissions":
+            for n, text in enumerate(v, 1):
+                print(f"policy.permission {n}. {text}")
+        elif not isinstance(v, (dict, list)):
             print(f"policy.{k}={short(v, 100)}")
         elif isinstance(v, list):
             print(f"policy.{k}={','.join(map(str, v))}")
@@ -635,15 +645,58 @@ def cmd_policy(a):
     pol = data.setdefault("policy", {})
     for k, v in pairs(a.pairs):
         guard(k, v)
+        if k == "permissions":
+            die("use `permit` to add or remove a standing permission", 2)
         if k in POLICY_VALUES and v not in POLICY_VALUES[k]:
             die(f"policy {k} must be one of {', '.join(POLICY_VALUES[k])}, got {v!r}", 2)
         pol[k] = parse_scalar(v, policy=True)
         print(f"policy.{k}={json.dumps(pol[k])}")
     save(a.file, data)
-    if is_registry_path(a.file):
-        path = shared_policy_path(a.file)
+    save_shared_policy(a.file, pol)
+
+
+def cmd_permit(a):
+    if (a.text is None) == (a.remove is None):
+        die("give either the permission's text or --remove N|\"text\"", 2)
+    guard(a.text, a.remove)
+    text = " ".join((a.text if a.remove is None else a.remove).split())
+    if not text:
+        die("the permission's text is empty", 2)
+    data = load(a.file, create=True)
+    items = list((data.get("policy") or {}).get("permissions") or [])
+    # The saved list belongs to the repository, not to this run: change one entry, never copy the run's list over it.
+    path = shared_policy_path(a.file) if is_registry_path(a.file) else None
+    saved = read_shared_policy(path) if path else {}
+    kept = list(saved.get("permissions") or [])
+    if a.remove is None:
+        items += [text] if text not in items else []
+        kept += [text] if text not in kept else []
+    else:
+        if text.isdigit():
+            if not 1 <= int(text) <= len(items):
+                die(f"no permission number {text}; there are {len(items)}")
+            text = items[int(text) - 1]
+        elif text not in items and text not in kept:
+            die(f"no such permission in this run or in the saved answers: {text!r}")
+        items = [t for t in items if t != text]
+        kept = [t for t in kept if t != text]
+    if items != ((data.get("policy") or {}).get("permissions") or []):
+        data.setdefault("policy", {})["permissions"] = items
+        save(a.file, data)
+    if path and kept != (saved.get("permissions") or []):
+        saved["permissions"] = kept
+        save(path, saved)
+    for n, text in enumerate(items, 1):
+        print(f"{n}. {text}")
+    if not items:
+        print("no standing permissions")
+
+
+def save_shared_policy(registry_file, pol):
+    if is_registry_path(registry_file):
+        path = shared_policy_path(registry_file)
         saved = read_shared_policy(path)
-        saved.update({k: pol[k] for k in POLICY_SAVED if k in pol})
+        saved.update({k: pol[k] for k in POLICY_SAVED if k in pol and k != "permissions"})
         save(path, saved)
 
 
@@ -667,10 +720,13 @@ def cmd_policy_defaults(a):
     if not a.file:
         die("--file is required (.specs/<bundle>/factory-sessions.json)", 2)
     saved = read_shared_policy(shared_policy_path(a.file))
-    if not saved:
+    if not any(saved.get(k) for k in POLICY_SAVED):   # the file may hold only cloud-env.py's cloud_env
         die("no run rules saved for this repository yet; ask for all of them")
     for k in POLICY_SAVED:
-        if k in saved:
+        if k == "permissions":
+            for text in saved.get(k) or []:
+                print(f"permission={text}")
+        elif k in saved:
             print(f"{k}={saved[k]}")
 
 
@@ -924,6 +980,11 @@ def main():
     s.add_argument("pairs", nargs="+", metavar="key=value")
     s.set_defaults(fn=cmd_policy)
 
+    s = sub.add_parser("permit", parents=[common])
+    s.add_argument("text", nargs="?")
+    s.add_argument("--remove", metavar="N|TEXT")
+    s.set_defaults(fn=cmd_permit)
+
     s = sub.add_parser("policy-defaults", parents=[common])
     s.set_defaults(fn=cmd_policy_defaults)
 
@@ -971,7 +1032,7 @@ def main():
 
 
 READ_ONLY = ("show", "board", "whois", "new-key", "name", "log", "policy-defaults")
-CREATES = ("init", "policy", "contract", "artifact", "stream", "add-agent")
+CREATES = ("init", "policy", "permit", "contract", "artifact", "stream", "add-agent")
 
 
 @contextlib.contextmanager
