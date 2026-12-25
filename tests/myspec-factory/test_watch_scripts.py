@@ -172,6 +172,7 @@ class WatchScriptsTest(unittest.TestCase):
                                   capture_output=True, text=True, env=self.env, timeout=20).returncode
 
         self.assertEqual(wait(comment(head, "pass")), 0)
+        self.assertEqual(wait(comment(head, "unfinished")), 3)
         self.assertEqual(wait(comment(head, "pass"), comment(head, "fail", at="2026-12-24T11:00:00Z")), 1)
         self.assertEqual(wait(comment(other, "pass"), comment(head, "pass", who="NONE")), 3)
         old_fail = comment(head, "fail")

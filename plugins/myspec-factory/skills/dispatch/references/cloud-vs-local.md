@@ -48,7 +48,7 @@ The environment decides the network access, the variables and the setup script a
 
 An organisation's managed settings win over every settings file and over `--settings`. No environment variable for this is documented.
 
-The factory uses the clone's saved environment and passes no flag. `cd <clone>` before `claude --cloud`, as always, or the saved environment is not read. Use a flag only when the user wants one agent somewhere else, or for a self-hosted environment. A follow-up (`claude -p … --cloud <session_id>`) never takes one: a session keeps its environment.
+The factory uses the clone's saved environment, or the account's default when the user chose that (`cloud-env.py show` prints `choice default`), and passes no flag. `cd <clone>` before `claude --cloud`, as always, or the saved environment is not read. Use a flag only when the user wants one agent somewhere else, or for a self-hosted environment. A follow-up (`claude -p … --cloud <session_id>`) never takes one: a session keeps its environment.
 
 When the saved environment was archived, the CLI starts the session in a fallback environment without a documented warning, and what it does with a mistyped id is not documented. `claude --cloud` is not documented to print the environment either. So before the first agent, check the id with `list_environments` where this session has it; otherwise ask the user to confirm the first agent's environment on claude.ai/code.
 

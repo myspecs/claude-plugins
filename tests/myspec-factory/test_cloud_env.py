@@ -21,7 +21,8 @@ class CloudEnvTest(unittest.TestCase):
         self.home = os.path.join(self.tmp.name, "home")
         subprocess.run(["git", "init", "-q", self.clone], check=True)
         with open(os.path.join(self.clone, ".gitignore"), "w") as f:
-            f.write(".claude/settings.local.json\n")
+            f.write(".claude/settings.local.json\n.specs/\n")
+        self.choice = os.path.join(self.clone, ".specs", "factory-policy.json")
         self.local = os.path.join(self.clone, ".claude", "settings.local.json")
 
     def tearDown(self):
@@ -63,6 +64,24 @@ class CloudEnvTest(unittest.TestCase):
         self.put(self.local, '{"remote": {"defaultEnvironmentId": "env_SECRET-b"}}')
         self.assertEqual(self.run_cmd("show", self.clone).stdout, "local: unrecognised id\nuser env_user\n"
                          "effective unknown (local: unrecognised id)\n")
+
+    def test_keeping_the_default_is_remembered(self):
+        self.put(self.choice, '{"ci": "ignored"}')
+        self.assertEqual(self.run_cmd("set", self.clone, "default").returncode, 0)
+        self.assertEqual(self.run_cmd("show", self.clone).stdout, "effective none\nchoice default\n")
+        self.assertFalse(os.path.exists(self.local))
+        with open(self.choice) as f:
+            self.assertEqual(json.load(f), {"ci": "ignored", "cloud_env": "default"})
+        self.run_cmd("set", self.clone, "env_a")
+        self.assertEqual(self.run_cmd("show", self.clone).stdout, "local env_a\neffective env_a (local)\n")
+        with open(self.choice) as f:
+            self.assertEqual(json.load(f), {"ci": "ignored"})
+        self.assertEqual(self.run_cmd("set", self.clone, "default").returncode, 1)  # a saved id would still win
+
+    def test_default_needs_an_ignored_file(self):
+        self.put(os.path.join(self.clone, ".gitignore"), "")
+        self.assertEqual(self.run_cmd("set", self.clone, "default").returncode, 1)
+        self.assertFalse(os.path.exists(self.choice))
 
     def test_refusals_write_nothing(self):
         self.assertEqual(self.run_cmd("set", self.clone, "ccpool_x1").returncode, 1)

@@ -57,6 +57,42 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("policy", "ci=off", ok=False).returncode, 2)
         self.assertNotIn("policy", self.data())
 
+    def test_autonomy_and_follow_up_values(self):
+        self.run_cmd("policy", "autonomy=whole-plan", "follow_ups=small")
+        self.assertEqual(self.data()["policy"], {"autonomy": "whole-plan", "follow_ups": "small"})
+        self.assertEqual(self.run_cmd("policy", "follow_ups=all", ok=False).returncode, 2)
+
+    def test_standing_permissions_are_kept_for_the_next_run(self):
+        text = "merge without asking when gate.py passes, but ask before new assignments"
+        self.assertEqual(self.run_cmd("permit", text).stdout, f"1. {text}\n")
+        self.run_cmd("permit", text)
+        self.run_cmd("permit", "start  milestone 2\nwithout asking")
+        self.assertEqual(self.data()["policy"]["permissions"], [text, "start milestone 2 without asking"])
+        self.assertIn(f"policy.permission 1. {text}\n", self.run_cmd("show").stdout)
+        here, self.file = self.file, os.path.join(self.tmp.name, ".specs", "next", "factory-sessions.json")
+        self.assertEqual(self.run_cmd("policy-defaults").stdout,
+                         f"permission={text}\npermission=start milestone 2 without asking\n")
+        self.file = here
+        self.run_cmd("permit", "--remove", "1")
+        self.assertEqual(self.run_cmd("permit", "--remove", "1").stdout, "no standing permissions\n")
+        self.assertEqual(self.run_cmd("policy-defaults", ok=False).returncode, 1)
+
+    def test_permit_refusals(self):
+        for args in ((), ("x", "--remove", "1"), (" ",), ("wss://h/x",)):
+            self.assertEqual(self.run_cmd("permit", *args, ok=False).returncode, 2, args)
+        self.assertEqual(self.run_cmd("permit", "--remove", "1", ok=False).returncode, 1)
+        self.assertEqual(self.run_cmd("policy", 'permissions=["x"]', ok=False).returncode, 2)
+        self.assertNotIn("policy", self.data())
+
+    def test_environment_choice_alone_is_no_saved_answer(self):
+        path = os.path.join(self.tmp.name, ".specs", "factory-policy.json")
+        with open(path, "w") as f:
+            json.dump({"cloud_env": "default"}, f)
+        self.assertEqual(self.run_cmd("policy-defaults", ok=False).returncode, 1)
+        self.run_cmd("policy", "ci=ignored")
+        with open(path) as f:
+            self.assertEqual(json.load(f), {"cloud_env": "default", "ci": "ignored"})
+
     def test_missing_registry(self):
         self.file = os.path.join(self.tmp.name, ".specs", "new", "factory-sessions.json")
         self.assertEqual(self.run_cmd("show", ok=False).returncode, 1)

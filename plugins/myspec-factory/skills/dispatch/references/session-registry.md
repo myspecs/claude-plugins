@@ -94,6 +94,8 @@ The run-start answers live under a top-level `policy` key; `dispatch` and `integ
   "local_work": "read-only",
   "ci": "required",
   "small_fixes": "separate",
+  "follow_ups": "ask",
+  "permissions": [],
   "run_mode": "standard"
 },
 "contract_notes": {
@@ -102,15 +104,30 @@ The run-start answers live under a top-level `policy` key; `dispatch` and `integ
 ```
 
 - `team_size`: the number of agents in the team (the dispatch skill's §0b). Update it when the user changes it mid-run; an agent removed from the team is `retired` once its open assignments merged or moved.
-- `autonomy`: `ask-each` (ask before every merge and every new assignment), `merge-on-gate` (merge on the ready-to-merge gate without asking; ask before starting the team; send each agent the next group of the approved team plan without asking, and ask only for an assignment outside that plan, such as a rebalance), `full` (also start the team and send every next assignment, rebalance included, inside the current milestone without asking; a new milestone always waits for the milestone gate's question). Update it when the user changes the level mid-run. At `full`, the milestone gate may also assign convergence follow-ups without asking when every one of them is test-only (`integrate` §6).
+- `autonomy`: `ask-each` (ask before every merge and every new assignment), `merge-on-gate` (merge on the ready-to-merge gate without asking; ask before starting the team; send each agent the next group of the approved team plan without asking, and ask only for an assignment outside that plan, such as a rebalance), `full` (also start the team and send every next assignment, rebalance included, inside the current milestone without asking; a new milestone waits for the user's yes), `whole-plan` (everything `full` allows, and the next milestone starts without a question once the milestone gate passed; see below). Update it when the user changes the level mid-run. At `full` and `whole-plan`, the milestone gate may also assign convergence follow-ups without asking when every one of them is test-only (`integrate` §6).
+- `autonomy: whole-plan`: the user approves the whole plan once, before the first agent starts: every milestone and task, the groups, the team size and the cost. The approval covers the tasks in `tasks.md` at that time, small follow-ups when `follow_ups` is `small`, and follow-ups that only complete a requirement the user already approved (a criterion the convergence check found missing or partial, or the fix for a confirmed defect in merged code, `integrate` §2b). The run then goes on by itself and stops, for the work concerned, only for:
+  1. a spec doubt, a contradiction, or a deviation that `minor_defaults` does not leave to you;
+  2. a change to a requirement, a rule, or a spec document beyond status sentences;
+  3. a milestone gate whose full suite does not exit 0, also not on one repeat;
+  4. two consecutive failures across the team (`replacing-an-agent.md`);
+  5. any other new task, or a bigger team;
+  6. deleting branches or anything else, archiving sessions, and releases or deploys outside the merge itself.
+  One of these pauses only what depends on it; the rest of the plan goes on (the output style, An unanswered question is not an answer). A spec change still pauses new assignments, as at every level.
 - `cloud_dispatch` (`allowed`, `not-allowed`) and `local_work` say where work may run. `local_work: read-only` (the default) keeps this machine for reading: the manager and its subagents read files, `git` and `gh` here, and nothing here installs, builds, tests, starts the application or runs a local agent. `allowed` permits those too.
 - `ci`: `required` (default) or `ignored`. `ignored` means GitHub's checks say nothing about this project (none exist, or they cannot run). Then, wherever a skill, the brief or a script says CI, checks or green: the proof is the project's full check on the pull request's head (`integrate` §2c, recorded as `check_sha`); `gate.py` gets `--ci ignored --check-sha`; the watch scripts get `--ci-ignored`; nobody waits for, reacts to, or reports a GitHub check or a post-merge run, to the user or in a report.
 - `small_fixes`: `separate` (default: a defect outside the assignment's tasks becomes its own task) or `same-pr` (an agent may fix a small one in the same pull request, within the limits in the brief's small-fix rule).
+- `follow_ups`: `ask` (default: every task that is not in the approved plan needs a yes) or `small`: you add and assign a small follow-up task yourself, at every autonomy level, with a one-line notice. This is the one definition of small, and all of it must hold:
+  - it changes only tests, documentation, or wording the user sees, about 50 changed lines or fewer;
+  - it changes no requirement, rule, behaviour, contract, stored data, dependency or build setting;
+  - a test change makes a test reliable, or adds or sharpens one; it never removes, skips or loosens an assertion;
+  - it comes from this run's own work: a review, a separate check, an agent's report, or the spec scan.
+  Put them together in the next assignment that touches the same files, or in one group of their own, at most three such tasks per milestone; ask for more. A problem found while checking a small follow-up goes into the report, not into another one. Add the task to `tasks.md` as `integrate`'s `references/milestone-gate.md` says (append only, numbers go on), in the current milestone when that is still open, and list every one in the milestone summary. The pull request goes through the same verification and gate as any other.
+- `permissions`: standing permissions the user gave in the conversation that no rule above expresses, in their words (`registry.py … permit`). Each adds to the autonomy level for exactly what it says and never lifts a prohibition.
 - `run_mode`: `standard` (default) or `light` (the output style's Light mode).
 - `reviewer`: the bare GitHub login whose approval gates the merge (it is passed to `pr-watch.sh --reviewer`), or `manager` when the project has no reviewer. With `manager`, your own verification is the review: `gate.py --reviewer manager`, no `--rerequest`, and the brief tells agents to request no review; an assignment that waits for "the review" waits for your verification. Keep any explanation elsewhere, for example in `contract_notes`.
 - `minor_defaults`: `owner` (default: every doubt and worker deviation goes to the owner) or `manager`. With `manager`, the manager decides doubts and deviations that are low-impact UX or implementation details — wording and labels, ordering and tie-break rules, counting conventions, test-only choices — and change no API or wire shape, data model, security or authorization, requirement scope, or user-visible flow. It records each as a numbered Clarification marked `(manager default, owner may reverse)`, relays it to the worker, and lists them in the next report and in the milestone summary. Anything else still goes to the owner.
 
-`registry.py … policy` also saves these run rules, all but `team_size` and `required_checks`, in `.specs/factory-policy.json`: the repository's last answers. The next run reads them with `registry.py … policy-defaults` and asks the user to confirm them in one question instead of asking each again. They are never applied without that answer.
+`registry.py … policy` also saves these run rules, all but `team_size` and `required_checks`, in `.specs/factory-policy.json`: the repository's last answers. The next run reads them with `registry.py … policy-defaults` and asks the user to confirm them in one question instead of asking each again. They are never applied without that answer. The same file holds `cloud_env`, the answer to keep the account's default cloud environment, which `cloud-env.py` writes and reads (`setup` §3a).
 
 ## Factory board
 

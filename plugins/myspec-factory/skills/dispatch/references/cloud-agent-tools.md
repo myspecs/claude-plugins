@@ -117,7 +117,7 @@ Archiving makes the session read-only and releases its container; what was not p
 - the agent is `replaced` or `retired` in the registry;
 - none of its pull requests is open, and its branch is pushed or no longer needed;
 - its Factory report and contract notes are recorded;
-- the user agreed: add it to the milestone gate's question or the closing question, naming the agents. Autonomy level `full` does not cover it.
+- the user agreed: add it to the milestone gate's question or the closing question, naming the agents. No autonomy level covers it.
 
 Never archive an idle agent that still has a queue, or a session outside the registry. `unarchive_session` reopens one archived too early, in a fresh container.
 

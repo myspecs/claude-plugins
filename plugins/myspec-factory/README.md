@@ -190,10 +190,15 @@ The manager also uses `myspec-mcp:implement` (how progress is written back) and 
 
 1. Run `/myspec-factory:setup` in the repository and approve the settings it proposes.
 2. Switch to the Software Factory Manager style and ask: "Run the factory for project X, bundle Y."
-3. Before it builds, tests or starts anything, the manager asks for the run rules: where work may run (cloud only, or also your machine), which merges need your yes (the autonomy level, below), whether GitHub checks and a reviewer are used, and whether agents may make small fixes in the same pull request. The next run in the repository only asks you to confirm them. It then compares the spec with the code, so nothing that already exists is built again, and asks for the team size (it recommends one), the merge method, and who settles minor implementation details (`minor_defaults`: you, or the manager with each choice recorded as a reversible Clarification). It checks that the spec is complete and asks you about every open question or doubt, bundling small defaults into one approve-or-change question; no agent starts until that passes. Then it shows how it shares the work between the agents (each agent's queue, its size, and the model it uses) and tells you the cost. For a brownfield bundle without `tasks.md`, it first drafts the task list and asks for your approval.
+3. Before it builds, tests or starts anything, the manager asks for the run rules: where work may run (cloud only, or also your machine), which merges need your yes (the autonomy level, below), whether GitHub checks and a reviewer are used, and which small fixes need no yes from you. The next run in the repository only asks you to confirm them. It then compares the spec with the code, so nothing that already exists is built again, and asks for the team size (it recommends one), the merge method, and who settles minor implementation details (`minor_defaults`: you, or the manager with each choice recorded as a reversible Clarification). It checks that the spec is complete and asks you about every open question or doubt, bundling small defaults into one approve-or-change question; no agent starts until that passes. Then it shows how it shares the work between the agents (each agent's queue, its size, and the model it uses) and tells you the cost. For a brownfield bundle without `tasks.md`, it first drafts the task list and asks for your approval.
 4. Before the first agent starts, the manager opens the repository's factory board (publishing it the first time) and gives you its link. Agents post progress and questions there while they work, then open pull requests titled `task N1, N2, …: <summary>` (or `task N: <title>` for a single task) with a `## Factory report` at the end.
 5. The manager verifies each pull request, merges it once it passes the merge gate, watches the deploy, marks its tasks `[x]` on MySpec, and gives the agent its next group of tasks. An agent can start its next group while its last pull request waits for review.
-6. At the end of a milestone it runs the test suite, checks the code against the spec, uploads a milestone summary, drafts the spec corrections and follow-up tasks, and asks you one question about what to apply and start. The same agents then take on the next milestone.
+6. At the end of a milestone it runs the test suite, checks the code against the spec, uploads a milestone summary, drafts the spec corrections and follow-up tasks, and asks you one question about what to apply and start. The same agents then take on the next milestone. With the `whole-plan` level it goes on by itself when these checks pass. While the last pull requests of a milestone are being checked, agents can already build the next one; that work merges only after the milestone's checks pass.
+
+### When you are away or change your mind
+
+- A question you do not answer stays open. The manager sends you one notification, goes on with work that does not depend on the answer, and asks again later. It never takes silence as a yes.
+- What you allow in the chat ("merge without asking from now on") is saved with the run rules. The manager tells you what it saved, and the next run in this repository asks you only to confirm it.
 
 ### Autonomy levels
 
@@ -202,8 +207,11 @@ The manager also uses `myspec-mcp:implement` (how progress is written back) and 
 | `ask-each` | Asks before every merge | Asks each time |
 | `merge-on-gate` (recommended) | Merges on its own once the gate passes | Sends the next tasks of the plan you approved on its own; asks before any change to that plan |
 | `full` | Merges on its own once the gate passes | On its own, within the same milestone, once what the tasks wait for has merged and deployed |
+| `whole-plan` | Merges on its own once the gate passes | On its own, through every milestone of the plan you approved at the start |
 
-At every level the manager still asks you about spec questions, changes an agent made beyond the spec, rewrites of spec documents, and starting the next milestone. The merge gate is the same at every level, and the manager runs it before it asks you to approve a merge too: the reviewer approved the pull request's latest commit, required checks are green, review threads are resolved, the pull request merges cleanly with auto-merge off, the manager's own verification covers every change, and no spec question is open. Without a reviewer or working GitHub checks, the manager's verification and a full check run in the cloud take their place.
+With `whole-plan` you approve the whole plan once, before the first agent starts. After that the manager stops only for a doubt or change in the spec, a milestone whose full test run fails twice, two failed groups in a row, work that is not in the plan, or deleting something. It asks about those and goes on with everything else.
+
+At every level the manager still asks you about spec questions, changes an agent made beyond the spec, and rewrites of spec documents. Below `whole-plan` it also asks before starting the next milestone. The merge gate is the same at every level, and the manager runs it before it asks you to approve a merge too: the reviewer approved the pull request's latest commit, required checks are green, review threads are resolved, the pull request merges cleanly with auto-merge off, the manager's own verification covers every change, and no spec question is open. Without a reviewer or working GitHub checks, the manager's verification and a full check run in the cloud take their place.
 
 ## What agents deliver
 
@@ -220,7 +228,7 @@ For each group of related tasks: one branch, one pull request, titled `task N1, 
 
 ## Safety and cost
 
-- The manager asks before writing repository settings or creating routines, and never merges outside the agreed policy. It asks before starting sessions unless you chose the `full` autonomy level for the run.
+- The manager asks before writing repository settings or creating routines, and never merges outside the agreed policy. It asks before starting sessions unless you chose the `full` or `whole-plan` autonomy level for the run.
 - Parallel sessions share your account's rate limit. You choose the team size, and the manager never runs more agents than that. An agent that is waiting for work costs nothing.
 - No force pushes, no bypassing branch protection, no merging red pull requests, no auto-merge. It merges one pull request at a time and waits for that merge's CI/CD before the next.
 
@@ -246,6 +254,7 @@ Schedule a factory shift every night at 2am.
 | `ci: ignored` | Run rule | For a project whose GitHub checks do not exist or cannot run. The manager stops looking at them; the project's full check, run in the cloud, is the proof instead |
 | `reviewer: manager` | Run rule | For a project without a review bot or reviewer. The manager's own verification is the review |
 | `small_fixes: same-pr` | Run rule | Lets an agent fix a small defect in a file it is already changing, in its own commit with a test |
+| `follow_ups: small` | Run rule | Lets the manager add and assign small follow-up tasks without asking: tests, documentation and wording only, about 50 lines at most, never a rule or behaviour change, at most three per milestone. It lists each one in its report |
 | `run_mode: light` | Run rule | For one agent and up to about ten tasks: no factory board and no event feed; reports are on the pull request |
 | `extraKnownMarketplaces` and `enabledPlugins` | Repository `.claude/settings.json` (written by `setup` when you approve) | Lets agents load `myspec-mcp` |
 | `remote.defaultEnvironmentId: "env_…"` | `.claude/settings.local.json` of the managed repository (written by `setup` when you approve; not committed) | The cloud environment this repository's agents start in. Without it they use the default you chose with `/remote-env`. For a self-hosted environment (`ccpool_…`), give the manager its id instead; that file ignores it |
@@ -301,7 +310,7 @@ No. The Software Factory Manager output style forbids it. The manager plans, han
 No, but they are recommended. Without Claude Code on the web, the manager starts the agents on your machine instead.
 
 **Will it merge pull requests on its own?**
-Only if you allow it. With `ask-each` it asks before every merge. With `merge-on-gate` or `full` it merges on its own, but only after the merge gate passes. Auto-merge is never turned on.
+Only if you allow it. With `ask-each` it asks before every merge. With `merge-on-gate`, `full` or `whole-plan` it merges on its own, but only after the merge gate passes. Auto-merge is never turned on.
 
 **Can I use it on an existing codebase?**
 Yes. The manager first compares the open tasks with the code and offers to update the spec where the work is already done. For a brownfield change proposal without `tasks.md`, the manager writes the task list and asks you to approve it before uploading.

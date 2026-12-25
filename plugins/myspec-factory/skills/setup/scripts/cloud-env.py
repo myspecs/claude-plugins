@@ -3,17 +3,21 @@
 
 Usage: cloud-env.py show <clone>
        cloud-env.py set <clone> <env_...>
+       cloud-env.py set <clone> default
 
-Works on one key, remote.defaultEnvironmentId, and never prints anything else: settings files hold secrets.
+Works on one settings key, remote.defaultEnvironmentId, and never prints anything else: settings files hold secrets.
 `show` prints one line per settings file that has the key, then the one that counts:
   local|project|user <id>
   effective <id> (<layer>)   |   effective none   |   effective unknown (<layer>: unrecognised id)
+  choice default             only when the user chose to keep the account's default environment for this clone
 An id that is not env_... or ccpool_... is reported without its value; what Claude Code does with it is not documented.
 Local (.claude/settings.local.json) wins over project (.claude/settings.json), then user (~/.claude/settings.json).
 An organisation's managed settings win over all of them and are not read here. A self-hosted ccpool_ id in local or
 project settings is ignored by Claude Code, so it is shown as ignored.
 `set` writes the key into <clone>/.claude/settings.local.json and keeps every other setting. It refuses a ccpool_ id
 (pass --environment when starting an agent instead), a file that is not valid JSON, and a file git does not ignore.
+`set <clone> default` changes no settings file: it records the answer as "cloud_env": "default" in
+<clone>/.specs/factory-policy.json, so nobody asks again. Saving an environment id later removes it.
 Exit codes: 0 done, 1 refused or unreadable, 2 usage error.
 """
 import json
@@ -71,20 +75,55 @@ def show(clone):
         if not ignored and effective is None:
             effective = f"{v} ({layer})"
     print(f"effective {effective or 'none'}")
+    if read(choice_path(clone)).get("cloud_env") == "default":
+        print("choice default")
+
+
+def choice_path(clone):
+    return os.path.join(clone, ".specs", "factory-policy.json")  # shared with registry.py, which keeps unknown keys
+
+
+def ignored_by_git(clone, path):
+    return subprocess.run(["git", "-C", clone, "check-ignore", "-q", path]).returncode == 0
+
+
+def save_choice(clone, keep_default):
+    path = choice_path(clone)
+    data = read(path)
+    if keep_default:
+        if not ignored_by_git(clone, path):
+            die(f"git does not ignore {path}; add .specs/ to .gitignore first")
+        if env_id(read(os.path.join(clone, ".claude", "settings.local.json"))):
+            die("this clone's .claude/settings.local.json names an environment; the user removes "
+                "remote.defaultEnvironmentId there first")
+        data["cloud_env"] = "default"
+    elif data.pop("cloud_env", None) is None:
+        return
+    write(path, data)
+    if keep_default:
+        print(f"saved the choice to keep the default environment in {path}")
 
 
 def save(clone, value):
+    if value == "default":
+        return save_choice(clone, True)
     if value.startswith("ccpool_"):
         die("a self-hosted environment is ignored in this file; start agents with --environment " + value)
     if not re.fullmatch(r"env_\w+", value):
-        die(f"not an environment id: {value!r} (expected env_...)", 2)
+        die(f"not an environment id: {value!r} (expected env_... or default)", 2)
     path = os.path.join(clone, ".claude", "settings.local.json")
-    if subprocess.run(["git", "-C", clone, "check-ignore", "-q", path]).returncode != 0:
+    if not ignored_by_git(clone, path):
         die(f"git does not ignore {path}; add .claude/settings.local.json to .gitignore first")
     data = read(path)
     if "remote" in data and not isinstance(data["remote"], dict):
         die(f"`remote` in {path} is not an object; fix it by hand first")
     data.setdefault("remote", {})["defaultEnvironmentId"] = value
+    write(path, data)
+    print(f"saved {value} in {path}")
+    save_choice(clone, False)
+
+
+def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     target = os.path.realpath(path)  # keep a symlinked settings file a symlink
     fd, tmp = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=os.path.dirname(target))  # mode 0600
@@ -99,7 +138,6 @@ def save(clone, value):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    print(f"saved {value} in {path}")
 
 
 def main():
