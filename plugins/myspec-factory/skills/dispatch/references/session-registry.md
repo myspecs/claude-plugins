@@ -12,6 +12,7 @@ Every agent session the manager starts, and every assignment it gives one, is re
 {
   "project_id": "<uuid>",
   "bundle": "<bundle>",
+  "plugin_version": "2.2.1",
   "team": [
     {
       "agent": "a1",
@@ -53,6 +54,8 @@ Every agent session the manager starts, and every assignment it gives one, is re
   ]
 }
 ```
+
+`plugin_version` is the version whose rules the manager last read (`registry.py … plugin --read`), see § Read the rules again.
 
 One `team` entry per agent **session**. `agent` is the team slot (`a1`, `a2`, …) and stays for the run; a replacement session for the same slot is a new entry.
 
@@ -228,6 +231,7 @@ python3 <plugin root>/skills/dispatch/scripts/registry.py --file .specs/<bundle>
 | `stream --token-id --prefix --expires-at [--revoked-at]` | Record the stream token (never the URL) |
 | `stream-seq N` | Record `stream.last_seq` |
 | `policy key=value…` | Set run policy keys |
+| `plugin [--read]` | Say whether the plugin changed since this run read its rules (exit 3: it did); `--read` records that they were read (§ Read the rules again) |
 | `contract <key> "text"` | Add or replace a `contract_notes` entry |
 | `log --run-log <path> "text"` | Append one line to the run log |
 
@@ -238,5 +242,15 @@ Agent `SEL`: the slot (`a1`, meaning its live session), the agent's name (`Ada`,
 - Send work or steer: look up the agent (`show`), its `session_id` and `path`; with a board, write the message into `mail/sfm~<worker_id>` first, then ring the doorbell with the same full text (`board` skill §5: `claude -p … --cloud <session_id>` for a cloud agent, `SendMessage` to `agent_name` only for a local `claude --bg` agent). Record what was sent and how in `notes`.
 - Check: open `url`, or `/tasks` in an interactive session; `claude --teleport <session_id>` to pull a branch locally.
 - Integrate: match pull requests to assignments by `branch` or by the task numbers in the title (`task 4, 5, 7:`); set `pr` and `status` on the assignment.
-- Resume after a manager restart: read the registry first; agents with `status: "running"` have open assignments to check, and `idle` agents are ready for their next group, before anything new is assigned.
+- Resume after a manager restart: do § Read the rules again, then read the registry; agents with `status: "running"` have open assignments to check, and `idle` agents are ready for their next group, before anything new is assigned.
 - Unattended shifts have no local disk that persists between runs; they put the team (slot, name, session id, rung, queue, open assignments) into their report comment on the tracking issue and read the previous comment at the start of the next shift.
+
+## Read the rules again
+
+An update changes the files, not what you already know: a manager that restarted on a new version went on working from memory and from its own older scripts. Do this when `registry.py` prints `PLUGIN CHANGED`, and after a session restart, `/clear` or `/compact`, before the next step of the run:
+
+1. `registry.py … plugin`. Exit 0 (same version, only your context was lost): read the `SKILL.md` of the skill the next step belongs to, and each other one before its first use. Exit 3: read the output style (`<plugin root>/output-styles/software-factory-manager.md`; the copy in your instructions dates from the session's start) and the `SKILL.md` of `dispatch`, `integrate` and `watch`, plus `board` when the run has one. Read a `references/` file again when its step comes up.
+2. Exit 3 only: compare what you do from habit with what you read. Drop every helper script, message template and checklist you made from the older text; build the next one from the plugin's own. Update the running Monitors when their command changed.
+3. Exit 3 only: `registry.py … plugin --read`, and one run-log line that names the version and each habit that changed. Tell a running agent only what changes its current work; its brief stays valid. New options the user has not chosen stay off: name them in the next report.
+
+Do not interrupt a merge, a post-merge watch or a verification for this: finish that step first.

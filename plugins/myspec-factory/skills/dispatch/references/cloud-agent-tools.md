@@ -29,7 +29,7 @@ A tool that does not come back is not available in this session: use the "Withou
 | Scenario | Tool | Without it |
 |---|---|---|
 | A team-watch window expired, or a `board-tick` line came, and an agent with a `running` assignment has pushed and posted nothing since the last look | `get_session` for one such agent, `list_sessions` for two or more | `list_events` on each |
-| An agent just started, or just got an assignment | `get_session` once (title, model), then `list_events` once (right work) | `list_events` once |
+| An agent just started, or just got an assignment | `get_session` once (title, model), then `list_events` once (right work) | `list_events` once; without that too, arm the team watch with `--branches`: a first push is then the only sign of life |
 | The status says blocked or failed, or the status alone does not explain what you see | `list_events` | Branch, pull request, `ListAgents`; ask the user when the reasoning matters |
 | You are about to nudge, steer, replace or report on an agent | `list_events` | As above |
 | An agent is doing work that must stop now | `interrupt_session`, then the steering message | The steering message alone; it waits for the running turn |

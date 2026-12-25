@@ -67,6 +67,18 @@ A review or a separate check can take an hour, and an agent need not wait for it
 
 The limit of three open assignments per agent holds here too.
 
+## 0d. Share the tries of a task that must reach a number
+
+An agent that searches for values (`plan` §1e) measures one set after another, often for hours, while the others wait for its merge. When an agent is idle, nothing is ready for it (§0b, §0c), and the search still has at least two tries that do not depend on each other's result, let it measure some of them:
+
+1. Read the searching agent's session for the next sets it plans (`list_events`), or ask it for two that differ in a useful way. The number of tries agreed in the plan stays the total for both agents.
+2. Send the idle agent a trial job (`references/worker-brief.md` § Trial job): the base commit, the exact values of each set, the measuring command, the limits. It is not an assignment: no task, no branch, no pull request, no registry assignment, and it changes nothing on MySpec. `registry.py … note --agent a<k> "trials for a<j>-<n>: <sets>"` and `agent --agent a<k> status=running`.
+3. Tell the searching agent, through `claude -p`, which sets it must not measure.
+4. The team watch does not see a trial job. Look at the agent's session on the next wake-up (`references/cloud-agent-tools.md`), pass the full table to the searching agent in one message, and set the helper `idle`. The searching agent decides, writes the values and proves them with the full check on its own commit; a trial result is never that proof.
+5. A ready group always wins: tell the helper to stop after its running set and assign it.
+
+At `full` and `whole-plan` this needs no question, at `ask-each` and `merge-on-gate` ask once per search. It is worth it only when one measurement takes longer than about ten minutes.
+
 ## 1. The agent brief and the assignment message
 
 An agent starts with zero context, and a cloud agent cannot read the plugin. Two texts carry everything, both from `references/worker-brief.md`:
@@ -77,10 +89,10 @@ An agent starts with zero context, and a cloud agent cannot read the plugin. Two
 Build the verbatim part of both with the script. Download the bundle files first (`download_spec_file`), then:
 
 ```
-python3 <plugin root>/skills/dispatch/scripts/build-brief.py --bundle-dir .specs/<bundle> --tasks 45,46,47 [--requirements <ids>] [--clarifications Q24,Q26] [--no-constitution] [--out <scratchpad>/a<k>-<n>.md]
+python3 <plugin root>/skills/dispatch/scripts/build-brief.py --bundle-dir .specs/<bundle> --tasks 45,46,47 [--requirements <ids>] [--clarifications Q24,R19] [--capabilities "RIV=Rival Captain"] [--no-constitution] [--out <scratchpad>/a<k>-<n>.md]
 ```
 
-It emits `## Tasks (in order)`, `## Requirements these tasks satisfy (verbatim)`, `## Decisions already made` and, for a greenfield bundle, `## Constitution (binding)`. Pass `--no-constitution` for an assignment message: the agent brief already carries it. Keep the agent brief under roughly 400 lines and each assignment message under roughly 250 by excerpting rather than pasting whole documents (cut proposal prose before acceptance criteria).
+Read its messages: it names every requirement and decision it could not find or did not copy, and asks for `--capabilities` when ids carry a short name (`AR-RIV-001`) that the bundle does not explain. Settle each one before you send the text. It emits `## Tasks (in order)`, `## Requirements these tasks satisfy (verbatim)`, `## Decisions already made` and, for a greenfield bundle, `## Constitution (binding)`. Pass `--no-constitution` for an assignment message: the agent brief already carries it. Keep the agent brief under roughly 400 lines and each assignment message under roughly 250 by excerpting rather than pasting whole documents (cut proposal prose before acceptance criteria).
 
 Checks that have cost a review round when skipped:
 - Include every requirement id the acceptance criteria or implementation notes reference, not only the `_Requirements:_` line — a missing priority or ordering rule sends the agent to guess.
@@ -93,6 +105,7 @@ Checks that have cost a review round when skipped:
 - Keep the template's `## Where the Factory report goes`: on the pull request, copied to the agent's board report. Never tell an agent to upload it to MySpec with `upload_attachment`.
 - A group that builds on a pull request that has not merged yet gets `## Stacked on PR #<p>`, with the parent's branch and its head sha; a change that may ship only after something reaches production gets `## Release hold`. Record both on the assignment (§4).
 - Give every decision in the spec a place: the owner's Clarifications that bind the group, verbatim, under `## Decisions already made (do not re-decide)`.
+- A task that must reach a number carries `## Target` (`plan` §1e).
 - **Decision points.** When a task might need something the spec freezes or the owner has not decided — a response-shape change, a new public API symbol, a second query, a dependency, a migration beyond the one planned — add a `## Stop and report` section naming each such point and the exact condition: "if the fix needs X, do not implement it; ask it on the board as a `question` (without a board: report `BLOCKED: spec - <question with the options and your recommendation>`) for that task and finish the others". A task marked as a decision in `tasks.md` states how the agent reports its choice in the Factory report.
 
 Naming: branch `factory/<bundle>/tasks-<N1>-<N2>-…` (`factory/<bundle>/task-<N>` for one task); one commit per task; pull request title `task <N1>, <N2>, …: <summary>` (`task <N>: <title>`), plus a split name when `tasks.md` declares one (`task 30, 31, 32: floating panel (PR 2)`). A cloud session pushes its own `claude/`-prefixed branch instead, which is why the title carries the task numbers.
@@ -162,7 +175,7 @@ For each agent, first name it (§3a). With a board, then pick its key, create it
 
    ```
    Monitor({
-     command: "<plugin root>/skills/watch/scripts/team-watch.sh <clone> --reviewer <policy.reviewer> --rerequest --tick 10 \"Ada a1-1|task <N1>, <N2>|<assigned_at>\" \"Linus a2-1|task <N3>|<assigned_at>\"",
+     command: "<plugin root>/skills/watch/scripts/team-watch.sh <clone> --registry <clone>/.specs/<bundle>/factory-sessions.json --reviewer <policy.reviewer> --rerequest --tick 10 \"Ada a1-1|task <N1>, <N2>|<assigned_at>\" \"Linus a2-1|task <N3>|<assigned_at>\"",
      description: "factory <bundle> team: branches, PRs, checks and reviews",
      timeout_ms: 3600000
    })
@@ -170,7 +183,7 @@ For each agent, first name it (§3a). With a board, then pick its key, create it
 
    With `policy.ci: ignored` add `--ci-ignored`; with `policy.reviewer: manager` drop `--rerequest`. With one open assignment and no board (light mode), use the background wait in the `watch` skill §2 instead of a Monitor.
 
-   Pass `--tick 10` only when the run has a board (it replaces a separate `board-tick.sh` Monitor). When an assignment is added (§5) or one's prefix changes, TaskStop the Monitor and arm it again with the current list of open assignments (`registry.py … show`); a merged or closed one drops out by itself. A restart replays nothing the watch already printed; after a session restart or compaction add `--fresh` once to see every assignment's current state. Each line is a `pr-watch.sh` line tagged `[<name> a<k>-<n>]`. Use how the pull request title will start (`"task 30, 31"`, or `"task 28"` for one task) and the assignment's `assigned_at` from the registry. Until the pull request exists, the script reports every `claude/*` and `factory/*` branch whose tip is newer than `--since` (other agents' branches included); once it exists, only its head branch; prints one line per change; adds `approved_head=yes|no|none` for the reviewer (the gate is `approved_head=yes`, not `review=APPROVED`); with `--rerequest`, re-requests that reviewer when the head moves and no request is pending; prints `github-unreachable (…)` when a GitHub call fails (the state is unknown, not empty — never report "no branch" or "no PR" from such a line), and exits by itself once the pull request is merged or closed. It stays silent while checks are still running; a line is a transition to act on (the `watch` skill §3), and a line that needs no action gets no tool call and no message. Re-arm it on expiry without telling the user; when a whole window passed with no line while an agent should have pushed, check the state directly: the branch, and the agent's session (`references/cloud-agent-tools.md`).
+   Pass `--tick 10` only when the run has a board (it replaces a separate `board-tick.sh` Monitor). When an assignment is added (§5) or one's prefix changes, TaskStop the Monitor and arm it again with the current list of open assignments (`registry.py … show`); a merged or closed one drops out by itself. A restart replays nothing the watch already printed; after a session restart or compaction add `--fresh` once to see every assignment's current state. Each line is a `pr-watch.sh` line tagged `[<name> a<k>-<n>]`. Use how the pull request title will start (`"task 30, 31"`, or `"task 28"` for one task) and the assignment's `assigned_at` from the registry. Nothing is printed until the pull request exists: a silent watch right after an assignment is normal. (`--branches` adds lines for new branches, other agents' included; pass it only when this session has no cloud session tools.) From then on it prints one line per change; with `--registry`, a merge you recorded (`set … status=merged`) ends its label silently, so record it in the turn that merges, and a `done: … MERGED` line means someone else merged; adds `approved_head=yes|no|none` for the reviewer (the gate is `approved_head=yes`, not `review=APPROVED`); with `--rerequest`, re-requests that reviewer when the head moves and no request is pending; prints `github-unreachable (…)` when a GitHub call fails (the state is unknown, not empty — never report "no branch" or "no PR" from such a line), and exits by itself once the pull request is merged or closed. It stays silent while checks are still running; a line is a transition to act on (the `watch` skill §3), and a line that needs no action gets no tool call and no message. Re-arm it on expiry without telling the user; when a whole window passed with no line while an agent should have pushed, check the state directly: the branch, and the agent's session (`references/cloud-agent-tools.md`).
 5. With a board, read it on every `board-tick` line and on the team watch's expiry (the `watch` skill §3). When no agent is working any more, re-arm the team watch without `--tick`.
 6. Where this session has `send_message`, test the direct line with each agent once and record the result (`references/cloud-agent-tools.md` § Talk to an agent directly).
 7. (Not with `ci: ignored` and `reviewer: manager` together: nothing would wake the agent.) Confirm Auto-fix is on for each pull request as it appears (the brief asks the agent to enable it). If an agent reports it unavailable, or the pull request was opened by the manager, ask the agent to watch it (`claude -p "watch PR #<n> and auto-fix CI failures and review comments" --cloud <session_id>`) or run `/autofix-pr` from the branch. Record it with `registry.py … set --assignment <id> autofix=on`. See `references/worker-channels.md` for what Auto-fix does and does not cover.
@@ -205,7 +218,7 @@ Run the `integrate` skill for each pull request as it becomes ready; merge any r
 
 ## Relaying between agents
 
-Read each `## Factory report`, each board report and each first push as it lands. When one agent's output fixes something another agent must match — an internal event payload, a service or subject name, a response wrapper, the unit of an offset, an error `reason` — send that agent the exact facts straight away: a `relay` entry on the board plus a doorbell that repeats it, or without a board the facts themselves, over the direct line (`send_message`) when it is on for that agent, else through the doorbell channel of the `board` skill §5. Record them under `contract_notes` for later assignments (`registry.py … contract <key> "<fact>"`). Couplings found only at integration cost both branches a rework.
+Read each `## Factory report`, each board report and each first push as you see it (the team watch reports pull requests, not pushes). When one agent's output fixes something another agent must match — an internal event payload, a service or subject name, a response wrapper, the unit of an offset, an error `reason` — send that agent the exact facts straight away: a `relay` entry on the board plus a doorbell that repeats it, or without a board the facts themselves, over the direct line (`send_message`) when it is on for that agent, else through the doorbell channel of the `board` skill §5. Record them under `contract_notes` for later assignments (`registry.py … contract <key> "<fact>"`). Couplings found only at integration cost both branches a rework.
 
 ## Steering
 

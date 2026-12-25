@@ -31,6 +31,7 @@ case "$1 $2" in
     [ "$n" -gt "$total" ] && n=$total
     line=$(sed -n "${n}p" "$dir/scenario")
     [ "$line" = FAIL ] && exit 1
+    [ "$line" = NONE ] && exit 0
     set -- $line
     failing=${3:-}; [ "$failing" = - ] && failing=""
     printf '7\037abcdef1234567890\037%s\037false\037REVIEW_REQUIRED\037%s\037%s\037feat/x\n' "$1" "$failing" "$2" ;;
@@ -184,6 +185,39 @@ class WatchScriptsTest(unittest.TestCase):
         self.assertEqual(wait(old_fail, comment(head, "pass", at="2026-12-24T11:00:00Z"), args=since), 0)
         self.assertEqual(wait(old_fail, args=("--since", "yesterday")), 2)
         self.assertEqual(wait(comment(head, "pass"), args=("--max-minutes", "08")), 0)
+
+    def registry(self, **assignment):
+        path = os.path.join(self.tmp, "factory-sessions.json")
+        with open(path, "w") as f:
+            json.dump({"team": [{"agent": "a1", "assignments": [dict({"id": "a1-1", "pr": 7}, **assignment)]}]}, f)
+        return path
+
+    def test_nothing_is_printed_before_the_pull_request(self):
+        self.scenario("NONE", "NONE", "OPEN 0", "MERGED 0")
+        code, lines = self.pr_watch()
+        self.assertEqual((code, len(lines)), (0, 3), lines)
+        self.assertIn("PR #7 state=OPEN", lines[0])
+        self.scenario("NONE", "OPEN 0", "MERGED 0")
+        code, lines = self.pr_watch("--branches")
+        self.assertEqual((code, len(lines)), (0, 4), lines)
+        self.assertTrue(lines[0].endswith("no PR yet"), lines)
+
+    def test_own_merge_is_silent_and_a_foreign_one_is_not(self):
+        for known in ({"status": "merged"}, {"status": "pr-open", "merge_sha": "abc"}):
+            self.scenario("OPEN 0", "MERGED 0")
+            code, lines = self.pr_watch("--registry", self.registry(**known))
+            self.assertEqual((code, len(lines)), (0, 1), lines)
+        path = self.registry(status="pr-open")
+        self.scenario("OPEN 0", "MERGED 0")
+        code, lines = self.pr_watch("--registry", path)
+        self.assertEqual((code, lines[-1]), (0, "done: PR #7 state=MERGED"))
+        self.assertEqual(len(lines), 3, lines)
+        self.scenario("CLOSED 0")   # a pull request closed without a merge is always told
+        code, lines = self.pr_watch("--registry", self.registry(status="merged"))
+        self.assertEqual((code, lines[-1]), (0, "done: PR #7 state=CLOSED"))
+        r = subprocess.run([PR_WATCH, self.clone, "task 1", "--registry", path + ".none"],
+                           capture_output=True, text=True, env=self.env, timeout=10)
+        self.assertEqual(r.returncode, 2)
 
     def test_bad_interval_is_refused(self):
         # An empty value is refused by bash's ${2:?} (exit 1); malformed ones by the check (exit 2).

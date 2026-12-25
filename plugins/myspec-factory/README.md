@@ -195,6 +195,14 @@ The manager also uses `myspec-mcp:implement` (how progress is written back) and 
 5. The manager verifies each pull request, merges it once it passes the merge gate, watches the deploy, marks its tasks `[x]` on MySpec, and gives the agent its next group of tasks. An agent can start its next group while its last pull request waits for review.
 6. At the end of a milestone it runs the test suite, checks the code against the spec, uploads a milestone summary, drafts the spec corrections and follow-up tasks, and asks you one question about what to apply and start. The same agents then take on the next milestone. With the `whole-plan` level it goes on by itself when these checks pass. While the last pull requests of a milestone are being checked, agents can already build the next one; that work merges only after the milestone's checks pass.
 
+### Tasks that must reach a number
+
+Some tasks end only when a measured number is right: a win rate, a response time, a file size. Before such a task starts, the manager checks how far today's value is from the limit and records what the agent may change, how many tries it gets, and which result to fall back on. If there is no room at all, it asks you first. An idle agent can measure some of the tries, so the search takes less time.
+
+### Updating the plugin during a run
+
+You can update the plugin while a run is open: update it, then restart the session. The manager notices the new version, reads its rules again, and tells you which habits changed. New options stay off until you choose them.
+
 ### When you are away or change your mind
 
 - A question you do not answer stays open. The manager sends you one notification, goes on with work that does not depend on the answer, and asks again later. It never takes silence as a yes.

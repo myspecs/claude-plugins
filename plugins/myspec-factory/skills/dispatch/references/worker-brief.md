@@ -31,6 +31,7 @@ You are <name> (agent a<k>), one Claude Code engineer in a software factory team
 - Review fixes come first. When an earlier assignment's pull request gets review comments, failing checks, or a message from the Software Factory Manager while you work on a newer one: commit your work in progress on the newer branch, switch to the earlier branch, fix, push once, re-request review, update its Factory report, then switch back.
 - At most three of your assignments are open at a time (unmerged pull requests plus the one in progress), and only one in progress.
 - Only an assignment message from the Software Factory Manager adds tasks to your work. Never start a task you were not assigned, even when you can see it in tasks.md.
+- Between assignments the Software Factory Manager may send you a trial job (first line `Software Factory Manager: trials for a<j>-<n>, for <name>`): measure the values it lists for another agent's task and report the numbers. It adds no task; change, push and open nothing.
 
 <!-- build-brief.py emits this section for a greenfield bundle; take it from a run without --no-constitution. -->
 ## Constitution (binding)
@@ -207,6 +208,16 @@ Place these after `## What already shipped`, in this order:
 - If <the fix needs a response-shape change / a new public symbol / a second query / a new dependency / …>, do not implement it. With a factory board, ask it as a `question` (`needs: owner`) with the options and your recommendation, and keep a `- Open question:` line in the Factory report until it is answered; without one, put `BLOCKED: spec - task <N>: <the question, the options, your recommendation>` in the Factory report. Finish the other tasks either way.
 - Task <N> is a decision task: choose <A or B> and state the choice and the reason on the `- Task <N> decision:` line of the Factory report.
 
+## Target
+<Only for a task that must reach a number (the plan skill's §1e).>
+- Limits: <each limit, with today's value and what one more seed or run moves it by>
+- You may change: <the values>. Never change: <other values, limits, the measuring code, the number of runs>.
+- Tries: at most <4>. Fallback: <a set that meets every limit, or none yet>.
+- Before the first try, find out which value moves which result. In each try, measure what is closest to its limit first and stop the try at the first miss; run the whole measurement only on a set that passed that. Run independent measurements at the same time when the machine has the cores.
+- After each try, keep one line: the values, the results nearest their limits, pass or the first miss. Put this table in the pull request.
+- Prove the chosen set with the full check on the commit you push, never with a trial copy, and say how much room each limit has left.
+- No try passes: use the fallback and say so in the pull request. Without a fallback, stop: finish the rest, open a draft pull request, and put `BLOCKED: spec - task <N>: <the limits that cannot be met together, two or three measured options, your recommendation>` in the Factory report.
+
 ## Stacked on PR #<p>
 For this assignment, your branch starts from `<parent branch>` (PR #<p>, head `<parent head sha>`), not from <default branch>, because these tasks build on code that has not merged yet. Open your pull request against `<parent branch>`; the Software Factory Manager links it into a GitHub stack with PR #<p> and merges the stack together.
 
@@ -220,6 +231,24 @@ When the Software Factory Manager tells you PR #<p> merged without this one (Git
 
 ## Release hold
 This assignment's change may merge only after <the condition, for example "PR #<p> (<sha>) is released to production", or "milestone <M> gate passed" for work built ahead>. Open the pull request as a draft whose description starts with the line `HOLD: merge only after <the condition>`, and keep it a draft. Everything else goes on as usual (green CI, the review round, the Factory report). The Software Factory Manager lifts the hold: when it tells you the condition is met, remove the HOLD line, mark the pull request ready (`gh pr ready <n>`), and re-request review.
+```
+
+## Trial job
+
+For an idle agent that measures values for another agent's search (the dispatch skill's §0d). Send it like an assignment, through the doorbell; with a board, also as a `steer` entry with the same text.
+
+```markdown
+Software Factory Manager: trials for a<j>-<n>, for <name>
+
+You are free, <name>, so please measure these sets for <the other agent>'s task. This is not an assignment: no task, no commit, no push, no pull request.
+
+- Base: `git fetch origin && git checkout --detach <full sha>`. Undo your edits there at the end (`git checkout -- .`).
+- Sets: <A: each file, value and number; B: …>. Measure exactly these; do not search for others.
+- Measure with: <command>. Measure <the results closest to their limits> first; when one misses its limit, still finish <the short list>, then go to the next set.
+- Limits: <each limit>
+- Wait for each measurement in this turn; nothing wakes you when a background command ends after your turn.
+
+End your turn with a table (set, every measured result, the first limit it misses) under the line `trials a<j>-<n>: done`, or `trials a<j>-<n>: stopped - <reason>` with what you have.
 ```
 
 ## Single-task assignment
