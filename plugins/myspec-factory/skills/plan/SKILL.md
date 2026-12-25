@@ -52,6 +52,17 @@ Ask the user about the last two before the first assignment, in one question: wh
 
 Also ask whether each criterion names the cheapest proof that is still a proof. A task that asks for the whole suite several times in a row usually needs one unreliable test repeated instead: propose the cheaper wording to the user.
 
+## 1e. Tasks that must reach a number
+
+Some criteria are met by finding values, not by writing code: a win rate between two limits, a response time, a bundle size, an accuracy. Nobody can say beforehand that a value exists which meets them all, so such a task can take most of a run. (Observed: one balance task took hours and eight sets of values, because two strategies started within 1 point of opposite limits; a check that arrived one milestone later then rejected values that were already merged.) As part of the spec gate, for each such criterion:
+
+1. **Measure the room first.** Get today's value for every limit on the default branch, and how long one full measurement takes: from the last full check's report, a pull request or the project's documents. When no report has it, start nothing for it before the spec gate: make the measurement the first step of the assignment, and have the agent stop with the numbers before its first try when there is no room. Note the values close to a limit, and how much the result moves with another random seed or a repeated run. A margin smaller than that is luck.
+2. **Look for limits that pull against each other.** When one change moves a value near its maximum and another near its minimum the same way, say so now. No room left, or already out of range: the user decides before the assignment (move the limit, allow another lever, change the goal, or accept the risk).
+3. **Measure every limit where the values change.** A task that adds a new check, strategy or measurement belongs in the same milestone as the task that sets the values, before or with it.
+4. **Agree the search**: which values may change and which never; the number of tries (four unless there is a reason); the fallback, a set that itself meets every limit, used when no try is better; and that with no try and no fallback the agent stops with a draft pull request with two or three measured options and a recommendation. Under `minor_defaults: manager` you set the number of tries and the order yourself; what may change and the limits are the user's.
+
+Record it as a Clarification under the task and carry it into the assignment as `## Target` (the `dispatch` skill's `references/worker-brief.md`). In a task list you write yourself, give such a task `_Complexity: Large_`. When tries are independent, plan to share them with an idle agent (`dispatch` §0d).
+
 ## 2. Derive the task board
 
 Read statuses with `list_tasks` (`file_id` the bundle's `tasks.md`; `[ ]` pending, `[-]` in progress, `[x]` done), or from the file when the task board is off. A `[-]` task with no registry assignment was started by someone outside the run: leave it out of the groups and ask the user.
@@ -105,6 +116,7 @@ On every later refresh (a merge, an idle agent, a spec change), re-derive the ta
 - Tasks needing a split or clarification
 - Duplicate ids, unknown requirement ids, a functional requirement without a task, or a dependency cycle (`check_spec_integrity` on the bundle; `incomplete` or `not-applicable` leaves these to the `myspec-mcp:analyze` skill)
 - Tasks already built in the code (§1c), and criteria that need a special machine or a person (§1d) without an answer
+- Tasks that must reach a number without measured room (or its measurement as the assignment's first step), or without a number of tries (§1e)
 - Missing documents, a spec session still running, `TBD`/placeholder text, open questions (including open review threads on the bundle's files: `list_project_comments` with `status: open`), CRITICAL or HIGH analyze findings
 ```
 

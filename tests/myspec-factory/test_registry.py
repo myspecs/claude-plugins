@@ -53,6 +53,26 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("policy-defaults").stdout.split(), ["ci=ignored", "reviewer=manager"])
         self.assertFalse(os.path.exists(self.file))
 
+    def test_plugin_change_is_told_until_the_rules_were_read(self):
+        log = os.path.join(self.tmp.name, ".specs", "b", "factory-run.md")
+        self.assertEqual(self.run_cmd("plugin", ok=False).returncode, 3)   # a registry of an older version
+        self.assertIn("PLUGIN CHANGED", self.run_cmd("log", "--run-log", log, "x").stdout)
+        self.assertIn("PLUGIN CHANGED", self.run_cmd("policy", "team_size=1").stdout)
+        self.add("a1")
+        r = self.run_cmd("assign", "--agent", "a1", "--tasks", "1", "--title", "t", "--branch", "b")
+        self.assertNotIn("PLUGIN", r.stdout)   # its output is the assignment id
+        self.assertIn("PLUGIN CHANGED", r.stderr)
+        self.assertNotIn("PLUGIN", self.run_cmd("name", "--agent", "a2").stdout)
+        self.run_cmd("plugin", "--read")
+        self.assertIn("unchanged", self.run_cmd("plugin").stdout)
+        self.assertNotIn("PLUGIN", self.run_cmd("log", "--run-log", log, "y").stdout)
+        self.assertEqual(subprocess.run([sys.executable, SCRIPT, "new-key"], capture_output=True).returncode, 0)
+
+    def test_new_registry_starts_with_the_installed_version(self):
+        self.file = os.path.join(self.tmp.name, ".specs", "new", "factory-sessions.json")
+        self.assertNotIn("PLUGIN", self.run_cmd("init").stdout)
+        self.assertEqual(self.run_cmd("plugin").returncode, 0)
+
     def test_policy_refuses_unknown_values(self):
         self.assertEqual(self.run_cmd("policy", "ci=off", ok=False).returncode, 2)
         self.assertNotIn("policy", self.data())
@@ -64,6 +84,7 @@ class RegistryTest(unittest.TestCase):
 
     def test_standing_permissions_are_kept_for_the_next_run(self):
         text = "merge without asking when gate.py passes, but ask before new assignments"
+        self.run_cmd("plugin", "--read")
         self.assertEqual(self.run_cmd("permit", text).stdout, f"1. {text}\n")
         self.run_cmd("permit", text)
         self.run_cmd("permit", "start  milestone 2\nwithout asking")
@@ -121,7 +142,9 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(self.run_cmd("name", "--agent", "a1").stdout.split("\t")[0], "Ada")
         self.assertFalse(os.path.exists(self.file))
         self.run_cmd("init", "--project-id", "p1")
-        self.assertEqual(self.data(), {"project_id": "p1", "bundle": "new", "team": []})
+        with open(os.path.join(ROOT, "plugins", "myspec-factory", ".claude-plugin", "plugin.json")) as f:
+            version = json.load(f)["version"]
+        self.assertEqual(self.data(), {"project_id": "p1", "bundle": "new", "team": [], "plugin_version": version})
         self.file = os.path.join(self.tmp.name, "elsewhere", "x.json")
         self.assertEqual(self.run_cmd("init", ok=False).returncode, 1)
 

@@ -67,6 +67,10 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
   registry.py policy-defaults --file F                   print those last answers as key=value lines (one
         `permission=<text>` line each), for the next run to confirm; exit 1 when there are none. F need
         not exist yet
+  registry.py plugin --file F [--read]                   has the plugin changed under this run? Prints
+        "plugin <version> unchanged" (exit 0) or what changed and what to read again (exit 3). --read records
+        that the rules of the installed version were read. Until then every other command ends with the same
+        notice, except those that only print a value (assign prints it on stderr)
   registry.py init --file F [--project-id P]             create the registry, or set its project id
   registry.py contract --file F key "text"               sets contract_notes[key]
   registry.py log --run-log .specs/<bundle>/factory-run.md "text"   appends "- <ISO now> text"
@@ -80,7 +84,7 @@ Assignment SEL: an assignment id (a1-2), a pull request (pr:57 or #57), `last` (
 or a task string ("52", "45,46,47"); a single task number also matches the assignment that carries it.
 Assignments marked `reassigned` are skipped when another carries the task; when two live assignments carry
 it, the command refuses and lists them: pass the assignment id instead.
-Exit codes: 0 ok, 1 not found / bad input, 2 refused (stream URL) or usage error.
+Exit codes: 0 ok, 1 not found / bad input, 2 refused (stream URL) or usage error, 3 plugin: rules to read again.
 """
 import argparse
 import contextlib
@@ -111,6 +115,7 @@ POLICY_VALUES = {"ci": ("required", "ignored"), "run_mode": ("standard", "light"
 POLICY_SAVED = tuple(POLICY_VALUES) + ("reviewer", "merge_method", "permissions")   # permissions: only cmd_permit writes them
 LADDER = (("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh"))
 AGENT_RE = re.compile(r"^a[1-9][0-9]*$")
+PLUGIN_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".claude-plugin", "plugin.json")
 
 
 def die(msg, code=1):
@@ -134,6 +139,31 @@ def guard(*values):
             guard(*v.keys(), *v.values())
 
 
+def plugin_version():
+    """The version of the plugin this script belongs to, or None when plugin.json cannot be read."""
+    try:
+        with open(PLUGIN_JSON, encoding="utf-8") as f:
+            return json.load(f).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def plugin_notice(path):
+    """What to read again when the plugin changed since this run last read its rules, else None."""
+    now = plugin_version()
+    try:
+        with open(path, encoding="utf-8") as f:
+            seen = json.load(f).get("plugin_version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not now or seen == now:
+        return None
+    guide = os.path.normpath(os.path.join(os.path.dirname(PLUGIN_JSON), "..", "skills", "dispatch", "references",
+                                          "session-registry.md"))
+    return (f"PLUGIN CHANGED: this run read the rules of {seen or 'an older version'}, installed is {now}. Before the "
+            f"next step, follow \"Read the rules again\" in {guide}")
+
+
 def is_registry_path(path):
     parts = os.path.abspath(path).split(os.sep)
     return len(parts) > 3 and parts[-1] == "factory-sessions.json" and parts[-3] == ".specs"
@@ -145,7 +175,10 @@ def load(path, create=False):
     if not os.path.exists(path):
         if create and is_registry_path(path):
             print(f"registry: note: {path} did not exist; starting a new one", file=sys.stderr)
-            return {"project_id": None, "bundle": os.path.basename(os.path.dirname(os.path.abspath(path))), "team": []}
+            data = {"project_id": None, "bundle": os.path.basename(os.path.dirname(os.path.abspath(path))), "team": []}
+            if plugin_version():   # a new run starts with the rules just read
+                data["plugin_version"] = plugin_version()
+            return data
         die(f"{path} does not exist; create it with `init --file .specs/<bundle>/factory-sessions.json`")
     try:
         with open(path) as f:
@@ -730,6 +763,21 @@ def cmd_policy_defaults(a):
             print(f"{k}={saved[k]}")
 
 
+def cmd_plugin(a):
+    data = load(a.file)
+    if not plugin_version():
+        die(f"cannot read the plugin version from {os.path.normpath(PLUGIN_JSON)}")
+    if a.read:
+        old, data["plugin_version"] = data.get("plugin_version"), plugin_version()
+        save(a.file, data)
+        print(f"plugin_version={plugin_version()} (was {old})")
+        return
+    notice = plugin_notice(a.file)
+    print(notice or f"plugin {plugin_version()} unchanged")
+    if notice:
+        sys.exit(3)
+
+
 def cmd_init(a):
     data = load(a.file, create=True)
     if a.project_id:
@@ -988,6 +1036,10 @@ def main():
     s = sub.add_parser("policy-defaults", parents=[common])
     s.set_defaults(fn=cmd_policy_defaults)
 
+    s = sub.add_parser("plugin", parents=[common])
+    s.add_argument("--read", action="store_true")
+    s.set_defaults(fn=cmd_plugin)
+
     s = sub.add_parser("init", parents=[common])
     s.add_argument("--project-id")
     s.set_defaults(fn=cmd_init)
@@ -1029,9 +1081,15 @@ def main():
         a.file = a.global_file
     with registry_lock(a):
         a.fn(a)
+    # On stdout, because callers often drop stderr; not where stdout is a value the caller reads.
+    path = os.path.join(os.path.dirname(os.path.abspath(a.run_log)), "factory-sessions.json") if a.cmd == "log" else getattr(a, "file", None)
+    notice = plugin_notice(path) if path and a.cmd not in NO_NOTICE else None
+    if notice:
+        print(notice, file=sys.stderr if a.cmd == "assign" else sys.stdout)
 
 
 READ_ONLY = ("show", "board", "whois", "new-key", "name", "log", "policy-defaults")
+NO_NOTICE = ("board", "whois", "new-key", "name", "policy-defaults", "plugin")
 CREATES = ("init", "policy", "permit", "contract", "artifact", "stream", "add-agent")
 
 

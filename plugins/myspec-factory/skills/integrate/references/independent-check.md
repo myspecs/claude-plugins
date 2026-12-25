@@ -7,7 +7,7 @@ With `policy.ci: ignored`, a change that can break behaviour needs a full check 
 - **Time limit**, in minutes, for the whole check: twice what the full check takes in the cloud (the agent's session or an earlier checker shows it) plus 15, between 30 and 90. The checker posts its result as soon as it has one and stops at the limit.
 - **Extra checks**: `none`, unless a mistake in this change would be expensive or hard to see later: money, security, stored data and migrations, concurrency, or a contract other work already builds on. Then name one or two exact checks ("load a save file written before this change"), never "test it thoroughly". They run after the full check, take 20 minutes at most, and that time is added to the limit. (Observed: a full check was done after 18 minutes, and tests nobody had asked for held its result back for another 40.)
 
-1. Write the brief below to `<scratchpad>/check-<n>.md`, with the full head sha (`gh pr view <n> --json headRefOid --jq .headRefOid`).
+1. Write the brief below to `<scratchpad>/check-<n>.md`. Fill the plugin's own text every time, also when an older copy or a generator of yours exists; the criteria and decisions come from the dispatch skill's `build-brief.py --no-constitution`, or from the assignment message, including decisions sent to the agent later. Use the full head sha (`gh pr view <n> --json headRefOid --jq .headRefOid`).
 2. Note the time (`date -u +%Y-%m-%dT%H:%M:%SZ`), then start it as the dispatch skill's §3 starts an agent, titled `Check PR #<n>`, with `--model sonnet --effort medium` (`opus`/`medium` when a rung 3 or 4 group wrote the change):
    `cd <clone> && script -q <typescript> claude --cloud "$(cat <scratchpad>/check-<n>.md)" --name "Check PR #<n>" --model sonnet --effort medium --permission-mode auto </dev/null`
 3. Record its session id on the assignment: `registry.py … note --assignment <id> "checker <session_id> on <head8>"`.
@@ -23,8 +23,8 @@ Time limit: <minutes> minutes from now for everything; note the time you start (
 
 1. `git fetch origin pull/<n>/head && git checkout --detach <full head sha>`. If that commit is not available, stop and report `fail` with the reason.
 2. Set up: <setup commands, in order>
-3. Run the project's full check once: <command>. If a single test fails, run only that test two more times and report how often it failed; do not run the full check again.
-4. Read `git diff <base sha>...<full head sha>` against the acceptance criteria below. Look for criteria without a test that would fail without the change, behaviour nobody asked for, and defects.
+3. Run the project's full check once: <command>. Wait for its end in this same turn: nothing wakes you when a background command ends after your turn. When it takes longer than one command may run, start it in the background with its output and its exit code written to files, and wait for the exit code file with repeated short waits; do steps 4 and 5 meanwhile only when they do not slow it down. If a single test fails, run only that test two more times and report how often it failed; do not run the full check again.
+4. Read `git diff <base sha>...<full head sha>` against the acceptance criteria below, as the decisions under them change or explain them; where the two differ, the decision wins. Look for criteria without a test that would fail without the change, behaviour nobody asked for, and defects.
 5. Extra checks: <none, or the one or two exact checks>. Spend 20 minutes on them at most. Do not wait for one you could not finish: say so, and the verdict is `unfinished`.
 6. Post your result as soon as these steps are done, or when the time limit is reached: one pull request comment with `gh pr comment <n> --body-file <file>` (or the GitHub MCP tool `add_issue_comment`), exactly in this form, then end your turn:
 
@@ -40,4 +40,7 @@ The verdict is `fail` when the full check does not exit 0 because of this change
 
 ## Acceptance criteria
 <the tasks' acceptance criteria and cited requirement criteria, verbatim>
+
+## Decisions that change or explain these criteria
+<each Clarification that binds these tasks, verbatim, with its id, newest last; "none" when there are none>
 ```

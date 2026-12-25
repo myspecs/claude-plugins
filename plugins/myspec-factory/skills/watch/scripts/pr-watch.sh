@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Watch one factory pull request: the agent's new branch for one assignment, the PR, its checks
 # and review state. Prints one line when the state changes in a way the manager acts on, nothing
-# otherwise: the pending-check count moving between non-zero values (pending=14 -> 12) and a new commit on a branch
-# before the PR exists are not changes; pending reaching 0, a new failing check, a new head, a review
+# otherwise: a poll before the PR exists (no branch, a new branch, a new commit on it) and the pending-check
+# count moving between non-zero values (pending=14 -> 12) are not changes; pending reaching 0, a new failing check, a new head, a review
 # change, draft/ready and merge/close are. Exits when the PR is merged or closed.
 #
 # Usage: pr-watch.sh <repo-clone-dir> "<title prefix>" [--since <ISO-8601 time>] [--interval <seconds>]
 #                    [--reviewer <login>] [--rerequest] [--state <file>] [--parent <pid>]
-#                    [--ci-ignored] [--once [--max-minutes <n>]]
+#                    [--ci-ignored] [--branches] [--registry <file>] [--once [--max-minutes <n>]]
 #   <title prefix>  how the PR title starts, e.g. "task 38", "task 30, 31".
 #                   Letters, digits, spaces and commas only. A PR matches when its title
 #                   starts with the prefix and the next character is not a digit, so
@@ -16,7 +16,7 @@
 #   --since         ignore PRs created before this time. Pass the assignment's `assigned_at`
 #                   from the registry so an older PR with the same title (another bundle,
 #                   or the PR of a replaced agent session) is never picked up. Also selects the
-#                   branches shown before the PR exists: every origin claude/* or factory/* branch
+#                   branches --branches shows before the PR exists: every origin claude/* or factory/* branch
 #                   whose tip commit is at or after this time (read with `git fetch` +
 #                   `git for-each-ref`), so a watch re-armed after the agent pushed still shows
 #                   the agent's branch. Without --since, branches are those that appeared after
@@ -28,6 +28,13 @@
 #                   and --rerequest then does nothing.
 #   --ci-ignored    policy.ci is `ignored`: leave GitHub's checks out, so no check ever prints a line.
 #                   The line then ends "failing=[] pending=0 ci=ignored".
+#   --branches      also print the lines before the PR exists ("no PR yet", with the new branches). Only for
+#                   a session without the cloud session tools, where a first push is the only sign of
+#                   life. Other agents' branches show up too.
+#   --registry      the run's factory-sessions.json. A merge that is already recorded there
+#                   (`registry.py set ... pr=<n> status=merged`, or its merge_sha) is the manager's own:
+#                   exit without a line. An unrecorded merge is printed one poll later than without this
+#                   option, so that a merge the manager is just recording wakes nobody.
 #   --once          exit 0 after the first printed change that shows a pull request. Run it as a
 #                   background Bash command with `timeout: 7200000`, the longest allowed (a session
 #                   may stop it after 30 minutes without one): it wakes the manager once.
@@ -45,7 +52,7 @@
 #                   outlives a stopped Monitor).
 #
 # Lines:
-#   <time> branches=[<branch@sha8 ...>] no PR yet
+#   <time> branches=[<branch@sha8 ...>] no PR yet      -- only with --branches
 #   <time> branches=[<PR head branch@sha8>] PR #<n> state=<OPEN|MERGED|CLOSED> draft=<bool> head=<sha> review=<decision|NONE> approved_head=<yes|no|none> failing=[<checks>] pending=<n>
 #            approved_head: yes = the latest APPROVED review is on the current head; no = that
 #            approval is on an older commit (the head changed after it); none = no approval.
@@ -68,6 +75,8 @@ reviewer=""
 rerequest=0
 state=""
 parent=""
+registry=""
+branches=0
 ci_ignored=0
 once=0
 max_minutes=110
@@ -80,6 +89,8 @@ while [ $# -gt 0 ]; do
     --state) state=${2:?--state needs a file}; shift 2 ;;
     --parent) parent=${2:?--parent needs a pid}; shift 2 ;;
     --ci-ignored) ci_ignored=1; shift ;;
+    --branches) branches=1; shift ;;
+    --registry) registry=${2:?--registry needs a file}; shift 2 ;;
     --once) once=1; shift ;;
     --max-minutes) max_minutes=${2:?--max-minutes needs a number}; shift 2 ;;
     *) echo "unknown argument: $1"; exit 2 ;;
@@ -104,6 +115,11 @@ if [ "$reviewer" = manager ]; then
 fi
 if [ "$rerequest" = 1 ] && [ -z "$reviewer" ]; then
   echo "--rerequest needs --reviewer"; exit 2
+fi
+
+if [ -n "$registry" ]; then
+  [ -f "$registry" ] || { echo "no registry at $registry"; exit 2; }
+  registry="$(cd "$(dirname "$registry")" && pwd)/$(basename "$registry")"
 fi
 
 cd "$dir" || { echo "cannot cd to $dir"; exit 2; }
@@ -136,7 +152,7 @@ branches_since() {
 # Without --since: branches that existed when the watch started are not shown as new.
 # Retry the snapshot: an empty baseline would report every existing branch as the agent's.
 baseline_names=""
-if [ -z "$since" ]; then
+if [ -z "$since" ] && [ "$branches" = 1 ]; then
   baseline=""
   for attempt in 1 2 3 4 5; do
     if baseline=$(list_branches); then break; fi
@@ -169,7 +185,9 @@ cur=""
 snap() {
   local new="" pr sha ref name reviews approved f_review f_fail f_pend
   pr_num="" pr_head="" pr_state="" pr_draft="" pr_branch="" last_review_commit=""
-  if [ -n "$since" ]; then
+  if [ "$branches" = 0 ]; then
+    :   # nothing before the PR is printed, so do not ask for the branches
+  elif [ -n "$since" ]; then
     if ! new=$(branches_since); then
       cur="github-unreachable (git fetch)"
       return
@@ -257,6 +275,17 @@ rerequest_review() {
   case "$msg" in re-requested*) rr_msg="" ;; *) rr_msg=$msg ;; esac
 }
 
+# True when the registry already records this PR as merged: the manager merged it and knows.
+merge_recorded() {
+  [ -n "$registry" ] && python3 - "$registry" "$pr_num" <<'PY' 2>/dev/null
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    team = json.load(f).get("team") or []
+sys.exit(0 if any(s.get("pr") == int(sys.argv[2]) and (s.get("status") == "merged" or s.get("merge_sha"))
+                  for e in team for s in e.get("assignments") or []) else 1)
+PY
+}
+
 # The change key: the line without branch tip shas (head= keeps the PR's head) and with the
 # pending count reduced to 0 or >0, so a shrinking count of running checks wakes nobody.
 key_of() {
@@ -271,6 +300,7 @@ if [ -n "$state" ] && [ -f "$state" ]; then
   prev=$(cat "$state" 2>/dev/null) || prev=""
 fi
 fails=0
+merge_held=0
 printed_terminal=0
 started=$(date +%s)
 while true; do
@@ -283,7 +313,20 @@ while true; do
     *)
       fails=0
       key=$(key_of "$cur")
-      if [ "$key" != "$prev" ]; then
+      quiet=0
+      if [ -z "$pr_num" ]; then
+        [ "$branches" = 1 ] || quiet=1
+      elif [ "$pr_state" = MERGED ] && [ -n "$registry" ] && [ "$key" != "$prev" ]; then
+        if merge_recorded; then
+          [ -n "$state" ] && printf '%s' "$key" > "$state" 2>/dev/null
+          exit 0
+        fi
+        # Not recorded: someone else merged it, or the manager is about to record it. Give it one poll.
+        [ "$merge_held" = 0 ] && merge_held=1 && quiet=2
+      fi
+      if [ "$quiet" != 0 ]; then
+        printed_terminal=0
+      elif [ "$key" != "$prev" ]; then
         echo "$(date -u +%H:%M:%SZ) $cur"
         prev="$key"
         printed_terminal=1
@@ -293,10 +336,12 @@ while true; do
       fi
       case "$cur" in
         *" state=MERGED "*|*" state=CLOSED "*)
-          # A terminal state already printed by an earlier run (read from --state) ends silently.
-          [ "$printed_terminal" = 1 ] && \
-            echo "$(date -u +%H:%M:%SZ) done: $(printf '%s' "$cur" | grep -oE 'PR #[0-9]+ state=(MERGED|CLOSED)')"
-          exit 0 ;;
+          if [ "$quiet" != 2 ]; then
+            # A terminal state already printed by an earlier run (read from --state) ends silently.
+            [ "$printed_terminal" = 1 ] && \
+              echo "$(date -u +%H:%M:%SZ) done: $(printf '%s' "$cur" | grep -oE 'PR #[0-9]+ state=(MERGED|CLOSED)')"
+            exit 0
+          fi ;;
         *) rerequest_review ;;
       esac
       # printed_terminal is 1 when this poll printed its line, whatever the state.

@@ -5,20 +5,24 @@
 # per 30-minute window for the whole team, and that expiry doubles as a board tick.
 #
 # Usage: team-watch.sh <repo-clone-dir> [--reviewer <login>] [--rerequest] [--ci-ignored] [--interval <seconds>]
-#                      [--tick <minutes>] [--fresh] "<label>|<title prefix>|<assigned_at>" ...
+#                      [--registry <file>] [--branches] [--tick <minutes>] [--fresh] "<label>|<title prefix>|<assigned_at>" ...
 #   <label>         how lines are tagged, e.g. "Ada a1-3". Letters, digits, spaces, '.', '-', '(' and ')'.
 #   <title prefix>  as for pr-watch.sh, e.g. "task 30, 31".
 #   <assigned_at>   the assignment's assigned_at from the registry (pr-watch.sh --since).
-#   --reviewer, --rerequest, --ci-ignored, --interval   passed to every pr-watch.sh.
+#   --reviewer, --rerequest, --ci-ignored, --interval, --registry, --branches   passed to every pr-watch.sh.
+#                   Pass --registry <.specs/<bundle>/factory-sessions.json> always: a merge the manager made
+#                   and recorded then ends its label without a line. Nothing is printed before a pull
+#                   request exists, unless --branches asks for it.
 #   --tick          also print "board-tick" every <minutes> (1-60) while any assignment is watched;
 #                   pass it only when the run has a factory board. Default: no ticks.
 #   --fresh         print every assignment's current state on start. Without it, the last state each
 #                   assignment printed is kept in <clone>/.git/factory-team-watch/ and a restart (expiry
 #                   re-arm, an added assignment, the tick turned on or off) prints only real changes.
-#                   Pass it after a session restart, when the manager no longer knows the state.
+#                   An assignment without a pull request has no state to print. Pass it after a session restart, when the manager no longer knows the state.
 #
 # Lines:
 #   <time> [<label>] <any pr-watch.sh line>   -- see pr-watch.sh; "done: PR #<n> ..." ends that label
+#                                                 (no line when --registry already records the merge)
 #   <time> board-tick                          -- read the factory board mailbox now
 #   <time> team-watch-done                     -- every pr-watch.sh exited; exit 0
 # Restart it (TaskStop, then a new Monitor) when an assignment is added; one that ends drops out
@@ -34,8 +38,8 @@ fresh=0
 specs=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --reviewer|--interval) pass+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
-    --rerequest|--ci-ignored) pass+=("$1"); shift ;;
+    --reviewer|--interval|--registry) pass+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
+    --rerequest|--ci-ignored|--branches) pass+=("$1"); shift ;;
     --tick) tick=${2:?--tick needs minutes}; shift 2 ;;
     --fresh) fresh=1; shift ;;
     --*) echo "unknown argument: $1"; exit 2 ;;
