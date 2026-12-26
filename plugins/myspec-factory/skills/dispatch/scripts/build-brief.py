@@ -54,6 +54,7 @@ import sys
 
 TASK_RE = re.compile(r"^- \[[ xX-]\] (\d+)\\?\.")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
 REQ_ID = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+"
 REQ_HEADING_RE = re.compile(r"^(#{2,4})\s+(" + REQ_ID + r")\b")
 OPENSPEC_RE = re.compile(r"^(#{2,4})\s+Requirement:\s*(.+?)\s*$")
@@ -90,13 +91,33 @@ def dedupe(items):
     return out
 
 
+def code_lines(lines):
+    """Indexes of the lines inside fenced code blocks: a "# comment" there is no heading. A fence that is never
+    closed counts as text, so it cannot hide the rest of the file."""
+    out, start, fence = set(), None, ""
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if start is None:
+            m = FENCE_RE.match(s)
+            if m:
+                start, fence = i, m.group(1)
+        elif len(s) >= len(fence) and not s.strip(fence[0]):
+            out.update(range(start, i + 1))
+            start = None
+    return out
+
+
 def task_blocks(lines):
     """{task number: (milestone heading line or None, [block lines])}."""
     out = {}
     heading = None
+    code = code_lines(lines)
     i = 0
     while i < len(lines):
         line = lines[i]
+        if i in code:
+            i += 1
+            continue
         h = HEADING_RE.match(line)
         if h and len(h.group(1)) <= 3:
             heading = line
@@ -108,6 +129,10 @@ def task_blocks(lines):
         j = i + 1
         while j < len(lines):
             nxt = lines[j]
+            if j in code:
+                block.append(nxt)
+                j += 1
+                continue
             if TASK_RE.match(nxt) or HEADING_RE.match(nxt) or nxt.strip() == "---":
                 break
             if nxt.strip() == "":
@@ -130,8 +155,9 @@ def heading_sections(lines):
     """Yield (level, title, start, end) for every heading; end is exclusive and stops at the
     next heading of the same or a higher level."""
     heads = []
+    code = code_lines(lines)
     for idx, line in enumerate(lines):
-        h = HEADING_RE.match(line)
+        h = None if idx in code else HEADING_RE.match(line)
         if h:
             heads.append((idx, len(h.group(1)), h.group(2)))
     for n, (idx, level, title) in enumerate(heads):
@@ -290,15 +316,17 @@ def solution_sections(path, wanted):
     """([lines] of each chosen subsection, [headings left out]) of the proposal's "## Technical Solution".
     `wanted`: parts of headings, or [] for the standard ones. A section that only says "None" is no loss."""
     lines = read_lines(path)
-    out, left, used = [], [], set()
+    out, left, used, found, empty = [], [], set(), False, False
     for level, title, start, end in heading_sections(lines):
         if level != 2 or "technical solution" not in title.lower():
             continue
+        found = True
         for level2, title2, start2, end2 in heading_sections(lines[start:end]):
             if level2 != 3:
                 continue
             block = strip_block(lines[start + start2:start + end2])
             if EMPTY_SECTION_RE.match(" ".join(x.strip() for x in block[1:] if x.strip())):
+                empty = True
                 continue
             hits = [w for w in wanted if w.lower() in title2.lower()]
             used.update(hits)
@@ -309,6 +337,9 @@ def solution_sections(path, wanted):
     for w in wanted:
         if w not in used:
             warn(f"--solution {w!r}: no such subsection with content under ## Technical Solution")
+    if not (out or left or empty):
+        warn("proposal.md: nothing is copied, " + ("its ## Technical Solution has no ### subsections" if found else
+             "it has no ## Technical Solution heading") + "; add the parts these tasks need by hand")
     return out, left
 
 

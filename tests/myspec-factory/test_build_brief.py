@@ -156,6 +156,31 @@ class BuildBriefTest(unittest.TestCase):
         self.assertIn("'nothing like it'", err)
         self.assertNotIn("Solution", self.build("1", "--no-solution")[0])
 
+    def test_a_comment_in_a_code_block_is_no_heading(self):
+        self.proposal("### Data Model\n```yaml\n# users table\nid: int\n```\nAfter the block.\n\n"
+                      "~~~sql\n## not a heading\n~~~\n\n### API Breaking Changes\nThe field goes away.\n")
+        out, err = self.build("1")
+        for text in ("# users table\nid: int\n```\nAfter the block.", "## not a heading", "The field goes away."):
+            self.assertIn(text, out)
+        self.assertNotIn("Impact text", out)
+        self.assertNotIn("nothing is copied", err)
+
+    def test_a_code_block_that_is_never_closed_hides_nothing(self):
+        self.proposal("### Data Model\n```yaml\nid: int\n\n### API Breaking Changes\nThe field goes away.\n")
+        out = self.build("1")[0]
+        self.assertIn("The field goes away.", out)
+        self.assertNotIn("Impact text", out)
+
+    def test_a_solution_that_gives_no_excerpt_is_named(self):
+        self.proposal("Only prose.\n")
+        self.assertIn("has no ### subsections", self.build("1")[1])
+        with open(os.path.join(self.tmp.name, "proposal.md"), "w") as f:
+            f.write("# P\n\n## Design\n\n### Data Model\nText.\n")
+        self.assertIn("no ## Technical Solution heading", self.build("1")[1])
+        self.assertNotIn("nothing is copied", self.build("1", "--no-solution")[1])
+        self.proposal("### Data Model\nNone.\n")
+        self.assertNotIn("nothing is copied", self.build("1")[1])
+
     def test_no_proposal_no_section_and_a_hand_written_solution_is_named(self):
         self.assertNotIn("Solution excerpts", self.build("1")[0])
         with open(os.path.join(self.tmp.name, "design.md"), "w") as f:

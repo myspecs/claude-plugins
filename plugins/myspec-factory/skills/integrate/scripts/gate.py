@@ -33,8 +33,8 @@ Runs every item of the gate from fresh GitHub state and prints one line per item
                where Markdown is shipped content (skill catalogs, prompts, plugin skills). .txt never is
   6 report     not a draft; no BLOCKED: or HOLD: first line; no BLOCKED: or "- Open question:" line in the
                newest Factory report (warns on report lines that say "pending"). With --ci ignored also the
-               report's "- Test run:" line: running, or a first "-> exit <code>" that is not 0, fails unless
-               --own-check gives the reason; no exit code at all is a warning
+               report's "- Test run:" line: running, or a first exit code that is not 0, fails unless
+               --own-check gives the reason; a later one that is not 0, or none at all, is a warning
   7 base       the base gained nothing in this pull request's areas since its merge base (documentation
                on either side is ignored; an area is projects/<x>, packages/<x> and the like, else the
                top-level directory or file), and its
@@ -352,18 +352,21 @@ def main():
             s = ln.strip().lstrip("-* ").strip()
             if s.startswith("BLOCKED:") or ln.strip().startswith("- Open question:"):
                 problems.append(ln.strip()[:120])
-        # The agent's own full check. The first exit code counts: a line can go on to name the clean repeat of one test.
+        # The agent's own full check. The first exit code counts, however it is written: a line can go on to name the
+        # clean repeat of one test. A later code that is not 0 is a warning.
         own = next((ln.strip() for ln in report.splitlines() if re.match(r"[-*]?\s*\**Test run:", ln.strip(), re.I)), "")
-        code = re.search(r"(?:->|→)[\s*`]*exit(?: code)?[\s*`]*(\d+)", own)
+        codes = re.findall(r"\bexit(?:ed)?(?:\s+with)?(?:\s+(?:code|status))?[\s:=*`]*(\d+)", own, re.I)
         running = re.match(r"[-*]?\s*\**Test run:[\s*]*running\b", own, re.I)
-        if running or (ci_ignored and code and int(code.group(1)) != 0):
-            state6 = "still runs" if running else f"ended with exit {code.group(1)}"
+        if running or (ci_ignored and codes and int(codes[0]) != 0):
+            state6 = "still runs" if running else f"ended with exit {codes[0]}"
             if a.own_check:
                 say("WARN", 6, "own check", f"the agent's own full check {state6}; accepted: {a.own_check.strip()[:160]}")
             else:
                 problems.append(f"the agent's own full check {state6} ({own[:100]}); integrate §2c says when "
                                 "a separate check is enough (--own-check)")
-        elif ci_ignored and not code:
+        elif ci_ignored and any(int(c) for c in codes):
+            say("WARN", 6, "own check", f"the Test run line also names an exit code that is not 0: {own[:160]}")
+        elif ci_ignored and not codes:
             say("WARN", 6, "own check", "the report's Test run line has no '-> exit <code>'" if own else
                 "the report has no '- Test run:' line")
         if problems:

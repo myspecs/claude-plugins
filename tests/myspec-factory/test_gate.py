@@ -138,6 +138,12 @@ class GateTest(unittest.TestCase):
             code, out = self.gate(*args, report=clean)
             self.assertEqual(code, 0, out)
             self.assertNotIn("own check", out)
+        for red in ("npm run check -> exit code: 1; retry -> exit 0", "x -> failed, exit 1; retry -> exit 0",
+                    "x (exit 1); alone -> exit 0", "x exited with code 2, then -> exit 0"):
+            self.assertIn("gate: FAIL (items 6)", self.gate(*args, report="- Test run: " + red)[1], red)
+        code, out = self.gate(*args, report="- Test run: x -> exit 0; the optional benchmark: exit 3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("also names an exit code that is not 0", out)
         self.assertIn("has no '-> exit <code>'", self.gate(*args, report="- Test run: all good")[1])
 
     def test_a_running_own_check_needs_a_reason_and_a_separate_check(self):
