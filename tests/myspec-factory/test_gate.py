@@ -77,13 +77,13 @@ class GateTest(unittest.TestCase):
         self.git("commit", "-q", "-m", path)
         return self.git("rev-parse", "HEAD")
 
-    def gate(self, *args, state="CLEAN", checks=(), reviews=()):
+    def gate(self, *args, state="CLEAN", checks=(), reviews=(), report="- Task: 1"):
         head = self.git("rev-parse", "HEAD")
         with open(self.stub, "w") as f:
             json.dump({"reviews": list(reviews), "pr": {
                 "number": 7, "title": "task 1: x", "state": "OPEN", "isDraft": False, "headRefOid": head,
                 "headRefName": "feat", "baseRefName": "main", "mergeStateStatus": state, "autoMergeRequest": None,
-                "body": "## Factory report\n- Task: 1", "comments": [],
+                "body": "## Factory report\n" + report, "comments": [],
                 "statusCheckRollup": [{"__typename": "CheckRun", "name": n, "status": "COMPLETED", "conclusion": c}
                                       for n, c in checks]}}, f)
         r = subprocess.run([sys.executable, GATE, self.clone, "7", *args], capture_output=True, text=True, env=self.env)
@@ -118,6 +118,11 @@ class GateTest(unittest.TestCase):
         args = ("--reviewer", "manager", "--ci", "ignored", "--verified-sha", self.head, "--check-sha", self.head)
         self.assertIn("gate: FAIL (items 1)", self.gate(*args, reviews=[("ann", "CHANGES_REQUESTED", self.head)])[1])
         self.assertIn("gate: FAIL (items 4)", self.gate(*args, state="BLOCKED")[1])
+
+    def test_a_report_whose_own_check_still_runs_does_not_pass(self):
+        args = ("--reviewer", "manager", "--ci", "ignored", "--verified-sha", self.head, "--check-sha", self.head)
+        self.assertIn("gate: FAIL (items 6)", self.gate(*args, report="- Test run: running since 02:10Z")[1])
+        self.assertEqual(self.gate(*args, report="- Test run: npm run check -> exit 0, 750 passed (running 3 workers)")[0], 0)
 
     def test_check_sha_without_ignored_ci_is_refused(self):
         self.assertEqual(self.gate("--reviewer", "bot", "--check-sha", self.head)[0], 2)

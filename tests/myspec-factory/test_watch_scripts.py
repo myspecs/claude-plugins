@@ -244,6 +244,22 @@ class WatchScriptsTest(unittest.TestCase):
         ps = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
         self.assertNotIn(self.clone, ps)
 
+    def test_team_watch_accepts_the_command_the_registry_prints(self):
+        folder = os.path.join(self.clone, ".specs", "b")
+        os.makedirs(folder)
+        path = os.path.join(folder, "factory-sessions.json")
+        with open(path, "w") as f:
+            json.dump({"bundle": "b", "policy": {"ci": "ignored", "reviewer": "manager"}, "team": [
+                {"agent": "a1", "name": "Ada", "worker_id": "w:a1.r2", "assignments": [
+                    {"id": "a1-1", "tasks": "1,2", "status": "running", "assigned_at": "2026-11-15T00:00:00Z"}]}]}, f)
+        registry = os.path.join(ROOT, "plugins", "myspec-factory", "skills", "dispatch", "scripts", "registry.py")
+        command = subprocess.run(["python3", registry, "--file", path, "watch-command"],
+                                 capture_output=True, text=True, check=True).stdout.strip()
+        self.scenario("MERGED 0")
+        r = subprocess.run(command + " --interval 1", shell=True, capture_output=True, text=True, env=self.env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("[Ada a1-1] done: PR #7 state=MERGED", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

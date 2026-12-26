@@ -11,8 +11,9 @@ Claude Code decides which of these tools a session gets, and it differs:
 | Session | Tools seen |
 |---|---|
 | Manager in a normal terminal | `list_events` only |
+| The same, after `/remote-control` was turned on in it (tried 2026-12-26) | Still `list_events` only |
 | Session hosted by Remote Control's server mode (2.1.353, 2026-12) | The full set |
-| Cloud session | `subscribe_pr_activity` seen in use; look for the others |
+| Cloud session (seen 2026-12-26 in a checker) | The full set, `archive_session` included. An agent still uses only what its brief allows |
 
 Once per run, before the first agent starts, load them:
 
@@ -22,7 +23,7 @@ ToolSearch select:mcp__claude-code-remote__list_events,mcp__claude-code-remote__
 
 A tool that does not come back is not available in this session: use the "Without it" column, without telling the user and without searching again. Load the rarer tools below only when their scenario occurs. Never ask the user to restart the manager in another mode to get them: the full set adds roughly 16,000-22,000 tokens to every request where it is loaded up front.
 
-`list_events` (by the manager) and `subscribe_pr_activity` (by an agent) have been used in a factory run. The others are described from their tool descriptions: at the first use of one in a run, check that it did what this file says before relying on it, and note the result in `factory-run.md`.
+`list_events` (by the manager), `subscribe_pr_activity` (by an agent), `get_session` and `archive_session` (by a checker) have been used in a factory run. The others are described from their tool descriptions: at the first use of one in a run, check that it did what this file says before relying on it, and note the result in `factory-run.md`.
 
 ## Which tool, when
 
@@ -35,7 +36,8 @@ A tool that does not come back is not available in this session: use the "Withou
 | An agent is doing work that must stop now | `interrupt_session`, then the steering message | The steering message alone; it waits for the running turn |
 | The session shows another title than `<name> (a<k>)` | `set_session_title` | `/rename` (the dispatch skill §3a step 4) |
 | An assignment failed, and you are about to replace the agent one rung up | `get_session` (which model really ran) | Skip the check |
-| An agent was replaced or retired, and nothing of it is open | `archive_session`, with the user's agreement | Leave the session idle; it costs nothing |
+| An agent was replaced or retired, and nothing of it is open | `archive_session` (§ Close a finished session, Agents) | The active checker archives it (same section, How) |
+| A checker is finished (five checks, or it can no longer be used) | `archive_session` (§ Close a finished session, Checkers) | The active checker archives it (same section, How) |
 | `claude --cloud` cannot run in this session, but cloud agents are allowed | `create_session` | Local agents (the dispatch skill §3) |
 | An agent must learn a fact, or get an answer that is not a decision | `send_message` | `claude -p … --cloud` |
 | You need an answer from an agent | `send_message`; the reply comes back as a turn, or `list_events` shows it | `claude -p … --cloud`, then `list_events` |
@@ -112,14 +114,52 @@ Never interrupt for a review comment, a red check, a new assignment, a slow test
 
 ## Close a finished session: `archive_session`
 
-Archiving makes the session read-only and releases its container; what was not pushed is lost. All of this must hold:
+A closed bundle leaves no session behind in the user's list, except the one checker kept for the next bundle. Archiving is part of the work, not an offer: the run rules tell the user about it, and keeping them is the agreement, at every autonomy level. The user can withdraw it at any time. When this run's rules were agreed without it, ask once, at closing.
 
-- the agent is `replaced` or `retired` in the registry;
-- none of its pull requests is open, and its branch is pushed or no longer needed;
-- its Factory report and contract notes are recorded;
-- the user agreed: add it to the milestone gate's question or the closing question, naming the agents. No autonomy level covers it.
+### Agents
 
-Never archive an idle agent that still has a queue, or a session outside the registry. `unarchive_session` reopens one archived too early, in a fresh container.
+When: a replaced session, once its assignments are settled; every agent, once the bundle is closed and it is `retired`; at the start of a run, whatever an earlier bundle left. `registry.py … finished-sessions` prints them over all bundles of this clone, and names on stderr what it keeps back and why. An agent of a closed bundle that was `never retired`: check its pull requests, set `status=retired` in that bundle's registry, and run it again.
+
+Archiving makes the session read-only and releases its container; what was not pushed is lost. So for each line it prints:
+
+- all its pull requests are merged or closed (`gh pr view`), and its Factory report and contract notes are recorded;
+- the end of its session (`list_events`, a small `limit`) names no work that is neither pushed nor dropped on purpose. It does: keep that session and tell the user what it holds.
+
+Then archive it as § How below says, by session id: the titles are the same in every bundle. Afterwards record it in the registry of its own bundle: `registry.py --file .specs/<that bundle>/factory-sessions.json agent --agent <its worker id> archived_at=<now>`.
+
+Never archive an agent that still has a queue or an open assignment, your own session, or a session that is neither in a registry of this clone nor one of its checkers. `unarchive_session` reopens one archived too early, in a fresh container.
+
+### Checkers
+
+A checker (`Check <repository> (c<k>)`; `Check PR #<n>` or `Check main <sha8>` from older versions) is used again for later checks (the integrate skill's `references/independent-check.md` § Which checker). Archive it once it is `finished` there, without asking: choosing `ci: ignored`, or the yes to a checker with `ci: required`, covers it. The user can withdraw that at any time. All of this must hold:
+
+- you started it in this repository, and its id is in the registry's assignment note or the run log;
+- it ended its turn, and every result it gave is on its pull request, or in the run log for a check of the default branch;
+- the pull requests it checked are merged or closed, or a newer check covers them. When its check also counts for a milestone gate, that gate has passed.
+
+Do it as part of recording a merge or a gate, never as a wake-up of its own.
+
+### How
+
+Without `archive_session` (a manager in a normal terminal has none, also with `/remote-control` on, and the `claude` command has no archive option), let a cloud session do it; it has the tool. (Tried 2026-12-26: a check session archived 20 others with it.)
+
+1. When a session above may be archived and an active checker is idle, send the job below through the doorbell (`claude -p "$(cat <file>)" --cloud <session_id> </dev/null`) to that active checker. It does not count as a check. No active one: wait for the next one; when the bundle closes without any (`ci: required`), send it to the agent you retired last, which stays open and is archived in the next run. Never send it to an agent that still works. Before you send it, compare every id with this run's registry: none may belong to an agent that is not `replaced` or `retired`.
+2. At the next wake-up you have anyway, read the end of its session (`list_events`, a small `limit`), record each one it reports as archived (an agent: `archived_at`; a checker: remove its line from `.specs/check-sessions.md`), and log the result. Do not wait for it, except before you send that checker another check.
+3. It refuses, fails, or has no such tool: try nothing else. Give the user the titles and links of the sessions that are left, in the milestone summary and at closing, so they can archive them on claude.ai/code.
+
+```markdown
+Software Factory Manager: archive these finished sessions. Your own work is done; this is a separate small job, and the owner agreed to it. For this job only, it replaces the rule in your brief not to archive sessions or start other work.
+
+Rules: archive only, never delete. Touch no session that is not in this list, and not this one. Go by the session id: other sessions have the same titles and still work. Change nothing in the repository or on GitHub. A call is refused, asks for approval or fails: stop and report it, and do not try another way.
+
+1. For each session, read it with `mcp__claude-code-remote__get_session`: its title must be exactly the one in the list, and it must not be working. Otherwise skip it. One that is already archived needs nothing: report it as archived.
+2. Archive the first one with `mcp__claude-code-remote__archive_session`, and read it again to confirm. Only if that worked, archive the others.
+3. End with one line per session: title, id, archived / skipped (why) / failed (the exact message).
+
+- <session title>: <session_id>   (one line for each, never the receiving session)
+```
+
+A manager session that has the tool archives them itself, after the same checks, and records them the same way.
 
 ## Start an agent without the CLI: `create_session`
 

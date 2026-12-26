@@ -30,7 +30,7 @@ Runs every item of the gate from fresh GitHub state and prints one line per item
                under src/, data/, prompts/, skills/, templates/, agents/, commands/ or output-styles/,
                where Markdown is shipped content (skill catalogs, prompts, plugin skills). .txt never is
   6 report     not a draft; no BLOCKED: or HOLD: first line; no BLOCKED: or "- Open question:" line in the
-               newest Factory report (warns on report lines that say "pending")
+               newest Factory report, and no "- Test run: running since ..." (warns on report lines that say "pending")
   7 base       the base gained nothing in this pull request's areas since its merge base (documentation
                on either side is ignored; an area is projects/<x>, packages/<x> and the like, else the
                top-level directory or file), and its
@@ -341,12 +341,13 @@ def main():
             problems.append(f"first line: {first[:120]}")
         for ln in report.splitlines():
             s = ln.strip().lstrip("-* ").strip()
-            if s.startswith("BLOCKED:") or ln.strip().startswith("- Open question:"):
+            if (s.startswith("BLOCKED:") or ln.strip().startswith("- Open question:")
+                    or re.match(r"Test run:\s*running\b", s, re.I)):   # the agent's own full check has no result yet
                 problems.append(ln.strip()[:120])
         if problems:
             say("FAIL", 6, "report", "; ".join(problems))
         else:
-            say("PASS", 6, "report", "not a draft, no BLOCKED:/HOLD: line, no open question")
+            say("PASS", 6, "report", "not a draft, no BLOCKED:/HOLD: line, no open question, no running check")
         for ln in [ln.strip() for ln in report.splitlines() if re.search(r"\bpending\b", ln, re.I)][:3]:
             say("WARN", 6, "report", f"says pending, check it is settled: {ln[:140]}")
 

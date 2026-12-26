@@ -5,6 +5,7 @@ Python 3 standard library only, like the script.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,31 @@ class RegistryTest(unittest.TestCase):
         return self.run_cmd("add-agent", "--agent", agent, "--path", "cloud-cli", "--session-id",
                             f"session_{agent}_{len(self.data()['team'])}", "--url", "u",
                             "--started-at", "2026-11-06T10:00:00Z", *extra)
+
+    def test_finished_sessions_over_all_bundles(self):
+        def agent(slot, sid, status, *jobs, **extra):
+            return dict({"agent": slot, "title": f"Ada ({slot})", "session_id": sid, "status": status,
+                         "assignments": [{"id": f"{slot}-{n}", "status": s, "pr": pr} for n, (s, pr) in enumerate(jobs, 1)]}, **extra)
+        os.makedirs(os.path.join(self.tmp.name, ".specs", "old"))
+        with open(os.path.join(self.tmp.name, ".specs", "old", "factory-sessions.json"), "w") as f:
+            json.dump({"bundle": "old", "team": [
+                agent("a1", "session_1", "retired", ("merged", 4), ("merged", 6)),
+                agent("a2", "session_2", "idle", ("merged", 5)),
+                agent("a3", "session_3", "retired", ("merged", 7), archived_at="2026-12-26T03:00:00Z"),
+                agent("a4", "local-4", "retired", ("merged", 8)),
+                agent("a5", "session_live", "retired", ("merged", 9))]}, f)
+        with open(self.file, "w") as f:
+            json.dump({"bundle": "b", "team": [
+                agent("a1", "session_live", "running", ("running", None)),
+                agent("a2", "session_6", "replaced", ("failed", 10)),
+                agent("a3", "session_7", "replaced", ("pr-open", 11))]}, f)
+        r = self.run_cmd("finished-sessions")
+        self.assertEqual(r.stdout.splitlines(), ["Ada (a1): session_1 | old a1 | PRs 4, 6", "Ada (a2): session_6 | b a2 | PRs 10"])
+        self.assertEqual(len(r.stderr.splitlines()), 3)
+        for sid in ("session_2", "session_live", "session_7"):
+            self.assertIn(sid, r.stderr)
+        self.run_cmd("agent", "--agent", "a2", "archived_at=2026-12-26T03:00:00Z")
+        self.assertNotIn("session_6", self.run_cmd("finished-sessions").stdout)
 
     # run rules and a missing registry
     def test_policy_creates_the_registry_and_keeps_rules_for_the_next_run(self):
@@ -240,6 +266,47 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(new["assignments"][0]["verified_sha"], "def")
 
     # guards
+    def test_watch_command_lists_every_open_assignment(self):
+        self.assertEqual(self.run_cmd("watch-command", ok=False).returncode, 1)
+        self.add("a1")
+        self.add("a2")
+        for agent, tasks in (("a1", "1"), ("a2", "30, 31"), ("a1", "4")):
+            self.run_cmd("assign", "--agent", agent, "--tasks", tasks, "--title", "t", "--branch", "b",
+                         "--assigned-at", "2026-11-06T10:00:00Z")
+        self.run_cmd("set", "--assignment", "a1-1", "status=merged")
+        self.run_cmd("policy", "ci=required", "reviewer=some-bot")
+        args = shlex.split(self.run_cmd("watch-command").stdout)
+        self.assertTrue(os.access(args[0], os.X_OK), args[0])
+        root = os.path.realpath(self.tmp.name)
+        self.assertEqual([os.path.realpath(args[1]), args[2], os.path.realpath(args[3])],
+                         [root, "--registry", os.path.realpath(self.file)])
+        self.assertEqual(args[4:], ["--reviewer", "some-bot", "--rerequest",
+                                    "Ada a1-2|task 4|2026-11-06T10:00:00Z",
+                                    "Linus a2-1|task 30, 31|2026-11-06T10:00:00Z"])
+
+    def test_watch_command_follows_the_run_rules(self):
+        self.add("a1")
+        self.run_cmd("assign", "--agent", "a1", "--tasks", "1", "--title", "t", "--branch", "b",
+                     "--assigned-at", "2026-11-06T10:00:00Z")
+        self.run_cmd("policy", "ci=ignored", "reviewer=manager")
+        spec = "Ada a1-1|task 1|2026-11-06T10:00:00Z"
+
+        def options(*extra):
+            return shlex.split(self.run_cmd("watch-command", *extra).stdout)[4:]
+        self.assertEqual(options(), ["--ci-ignored", spec])
+        self.run_cmd("artifact", "--url", "https://claude.ai/artifacts/x", "--published-at", "2026-11-06T10:00:00Z")
+        self.assertEqual(options("--fresh"), ["--ci-ignored", "--tick", "10", "--fresh", spec])
+        self.assertEqual(options("--tick", "0"), ["--ci-ignored", spec])
+        self.run_cmd("set", "--assignment", "a1-1", "status=pr-open")   # nobody works: no tick
+        self.assertEqual(options("--branches"), ["--ci-ignored", "--branches", spec])
+        data = self.data()
+        del data["team"][0]["assignments"][0]["assigned_at"]
+        with open(self.file, "w") as f:
+            json.dump(data, f)
+        r = self.run_cmd("watch-command", ok=False)
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("a1-1", r.stderr)
+
     def test_stream_urls_are_refused(self):
         self.add("a1")
         r = self.run_cmd("agent", "--agent", "a1", "url=wss://x/realtime/v1/stream/abc", ok=False)

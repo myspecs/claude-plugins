@@ -27,7 +27,7 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
                         becomes `replaced`, its queue moves to the new one (after any --queue groups), the worker id gets .r2, .r3, ...
   registry.py agent --file F --agent SEL key=value ...
         keys: status (running, idle, ended, replaced, retired), session_id, url, path, agent_name,
-              cloud_title, worker_key; value null -> null
+              cloud_title, worker_key, archived_at (ISO, once its cloud session was archived); value null -> null
   registry.py queue --file F --agent SEL [GROUP ...] [--clear]   replace the agent's planned queue
   registry.py move --file F --group "20,21" --to SEL     rebalance: take a planned (not started) group from
         whichever queue holds it and put it first in SEL's queue
@@ -70,8 +70,17 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
   registry.py plugin --file F [--read]                   has the plugin changed under this run? Prints
         "plugin <version> unchanged" (exit 0) or what changed and what to read again (exit 3). --read records
         that the rules of the installed version were read. Until then every other command ends with the same
-        notice, except those that only print a value (assign prints it on stderr)
+        notice, except those that only print a value (assign and watch-command print it on stderr)
   registry.py init --file F [--project-id P]             create the registry, or set its project id
+  registry.py finished-sessions --file F
+        the cloud sessions of replaced and retired agents that may be archived, over every bundle's registry
+        next to F: "<title>: <session_id> | <bundle> <slot> | PRs <n, n>" lines, oldest bundle first. Leaves
+        out the ones with archived_at. A session it keeps back (work still open, an agent never retired) is
+        named on stderr with the reason. Writes nothing; F need not exist yet
+  registry.py watch-command --file F [--tick M] [--branches] [--fresh]
+        print the team-watch.sh command for the Monitor, built from the run rules and every open assignment.
+        --tick: minutes between board-tick lines, 0 for none; default 10 while the run has a board and an
+        assignment is running or pushed, else none. Exit 1 when no assignment is open. Writes nothing
   registry.py contract --file F key "text"               sets contract_notes[key]
   registry.py log --run-log .specs/<bundle>/factory-run.md "text"   appends "- <ISO now> text"
 
@@ -88,18 +97,24 @@ Exit codes: 0 ok, 1 not found / bad input, 2 refused (stream URL) or usage error
 """
 import argparse
 import contextlib
+import glob
 import datetime
 import fcntl
 import json
 import os
 import re
 import secrets
+import shlex
 import sys
 import tempfile
 
 AGENT_STATUSES = ("running", "idle", "ended", "replaced", "retired")
 ASSIGNMENT_STATUSES = ("running", "pushed", "pr-open", "blocked", "merged", "failed", "reassigned")
-AGENT_KEYS = ("status", "session_id", "url", "path", "agent_name", "cloud_title", "worker_key")
+OPEN_STATUSES = ("running", "pushed", "pr-open", "blocked")
+TEAM_WATCH = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                           "..", "..", "watch", "scripts", "team-watch.sh"))
+AGENT_KEYS = ("status", "session_id", "url", "path", "agent_name", "cloud_title", "worker_key",
+              "archived_at")
 # Person-style agent names (computing pioneers), handed out in order; a slot keeps its name for the run.
 NAMES = ("Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis", "Margaret", "Ken", "Radia", "Edsger",
          "Frances", "Donald", "Katherine", "John", "Hedy", "Tim", "Annie", "Guido", "Jean", "Bjarne")
@@ -778,6 +793,69 @@ def cmd_plugin(a):
         sys.exit(3)
 
 
+def cmd_watch_command(a):
+    data = load(a.file)
+    pol = data.get("policy") or {}
+    specs, working = [], False
+    for i, _, s in all_assignments(data):
+        if s.get("status") not in OPEN_STATUSES:
+            continue
+        if not s.get("assigned_at"):
+            die(f"assignment {s.get('id')} has no assigned_at, so its pull request cannot be told from an older one; "
+                "nothing printed")
+        working = working or s["status"] in ("running", "pushed")
+        # The title prefix is the pull request title up to the colon: "task 30, 31". A colon in it is refused
+        # by pr-watch.sh, and one refused assignment ends the whole watch.
+        specs.append(f"{team_of(data)[i].get('name') or team_of(data)[i].get('agent')} {s.get('id')}"
+                     f"|task {', '.join(norm_group(s.get('tasks')).split(','))}|{s.get('assigned_at')}")
+    if not specs:
+        die("no open assignment: nothing to watch")
+    cmd = [TEAM_WATCH, repo_root(a.file), "--registry", os.path.abspath(a.file)]
+    reviewer = pol.get("reviewer")
+    if reviewer and reviewer != "manager":
+        cmd += ["--reviewer", str(reviewer), "--rerequest"]
+    if pol.get("ci") == "ignored":
+        cmd.append("--ci-ignored")
+    tick = a.tick if a.tick is not None else (10 if data.get("artifact") and working else 0)
+    if tick:
+        cmd += ["--tick", str(tick)]
+    cmd += [flag for flag, on in (("--branches", a.branches), ("--fresh", a.fresh)) if on]
+    print(shlex.join(cmd + specs))
+
+
+def cmd_finished_sessions(a):
+    """Titles repeat from bundle to bundle, so the session id is what identifies a session here."""
+    mine = os.path.abspath(a.file)
+    entries, live = [], set()
+    paths = glob.glob(os.path.join(os.path.dirname(os.path.dirname(mine)), "*", "factory-sessions.json"))
+    for path in sorted(paths, key=lambda p: (os.path.abspath(p) == mine, os.path.getmtime(p))):
+        data = load(path)
+        bundle = data.get("bundle") or os.path.basename(os.path.dirname(path))
+        for e in team_of(data):
+            sid = str(e.get("session_id") or "")
+            if not sid.startswith("session_") or e.get("archived_at"):
+                continue   # a local agent, or done
+            entries.append((os.path.abspath(path) == mine, bundle, e, sid))
+            if e.get("status") not in ("replaced", "retired"):
+                live.add(sid)
+    seen = set()
+    for current, bundle, e, sid in entries:
+        jobs = e.get("assignments") or []
+        still_open = [s.get("id") for s in jobs if s.get("status") in OPEN_STATUSES]
+        what = f"{e.get('title') or e.get('name')}: {sid} | {bundle} {e.get('agent')}"
+        if e.get("status") not in ("replaced", "retired"):
+            if not current:
+                print(f"kept: {what}: status {e.get('status')}, never retired", file=sys.stderr)
+        elif still_open:
+            print(f"kept: {what}: open {', '.join(map(str, still_open))}", file=sys.stderr)
+        elif sid in live:
+            print(f"kept: {what}: the same session still works in another entry", file=sys.stderr)
+        elif sid not in seen:
+            seen.add(sid)
+            prs = ", ".join(str(s["pr"]) for s in jobs if s.get("pr")) or "none"
+            print(f"{what} | PRs {prs}")
+
+
 def cmd_init(a):
     data = load(a.file, create=True)
     if a.project_id:
@@ -1040,6 +1118,15 @@ def main():
     s.add_argument("--read", action="store_true")
     s.set_defaults(fn=cmd_plugin)
 
+    s = sub.add_parser("finished-sessions", parents=[common])
+    s.set_defaults(fn=cmd_finished_sessions)
+
+    s = sub.add_parser("watch-command", parents=[common])
+    s.add_argument("--tick", type=int, choices=range(0, 61), metavar="0-60")
+    s.add_argument("--branches", action="store_true")
+    s.add_argument("--fresh", action="store_true")
+    s.set_defaults(fn=cmd_watch_command)
+
     s = sub.add_parser("init", parents=[common])
     s.add_argument("--project-id")
     s.set_defaults(fn=cmd_init)
@@ -1085,11 +1172,11 @@ def main():
     path = os.path.join(os.path.dirname(os.path.abspath(a.run_log)), "factory-sessions.json") if a.cmd == "log" else getattr(a, "file", None)
     notice = plugin_notice(path) if path and a.cmd not in NO_NOTICE else None
     if notice:
-        print(notice, file=sys.stderr if a.cmd == "assign" else sys.stdout)
+        print(notice, file=sys.stderr if a.cmd in ("assign", "watch-command") else sys.stdout)
 
 
-READ_ONLY = ("show", "board", "whois", "new-key", "name", "log", "policy-defaults")
-NO_NOTICE = ("board", "whois", "new-key", "name", "policy-defaults", "plugin")
+READ_ONLY = ("show", "watch-command", "finished-sessions", "board", "whois", "new-key", "name", "log", "policy-defaults")
+NO_NOTICE = ("finished-sessions", "board", "whois", "new-key", "name", "policy-defaults", "plugin")
 CREATES = ("init", "policy", "permit", "contract", "artifact", "stream", "add-agent")
 
 
