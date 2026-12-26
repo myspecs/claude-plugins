@@ -136,7 +136,7 @@ This includes a checker that failed or was superseded by a newer head. Do it as 
 Without `archive_session` (a manager in a normal terminal has none, and the `claude` command has no archive option), let a cloud session do it; it has the tool. (Tried 2026-12-26: a finished checker archived the others with it.)
 
 1. Add the line `- Check PR #<n>: <session_id>` to `.specs/check-sessions.md` in the clone, once per checker, when it meets the conditions above.
-2. When a milestone gate passed, when the bundle closes, or when five lines wait: send the job below through the doorbell (`claude -p "$(cat <file>)" --cloud <session_id> </dev/null`) to the newest checker on the list, never to an agent. That one stays open and does the next round. Before you send it, compare the ids with the registry: none may be an agent's.
+2. When a milestone gate passed, when the bundle closes, or when five lines wait: send the job below through the doorbell (`claude -p "$(cat <file>)" --cloud <session_id> </dev/null`) to the newest checker on the list, never to an agent. That one stays open; keep its line, so that a newer checker archives it in the next round. Before you send it, compare the ids with the registry: none may be an agent's.
 3. At the next wake-up you have anyway, read the end of its session (`list_events`, a small `limit`), remove the lines it reports as archived, and log the result. Do not wait for it.
 4. It refuses, fails, or has no such tool: try nothing else. Give the user the number of waiting sessions and that file in the milestone summary and at closing, so they can archive them on claude.ai/code.
 
