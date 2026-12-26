@@ -4,13 +4,13 @@
 Usage: gate.py <repo-clone-dir> <pr-number> --reviewer <login|manager> [--verified-sha <sha>]
                [--ci required|ignored] [--check-sha <sha>] [--own-check "<reason>"] [--paths <path> ...]
   --reviewer      the login whose approval gates the merge (the registry's policy.reviewer), or the word
-                  `manager` when the project has no reviewer and your own verification is the review
+                  `manager` when the project has no reviewer and the review you ordered is the review
   --ci            the registry's policy.ci. `ignored`: GitHub's checks are not read; --check-sha replaces them
   --check-sha     with --ci ignored: the head the project's full check last passed on (the assignment's
                   check_sha in the registry)
   --own-check     with --ci ignored: why the agent's own full check, still running or not clean, does not stop
                   this merge (integrate §2c: a separate check passed on these files). It needs --check-sha
-  --verified-sha  the head your own last verification covered (the assignment's verified_sha in the registry)
+  --verified-sha  the head the last review you ordered covered (the assignment's verified_sha in the registry)
   --paths         extra paths that count as this pull request's area for item 7, such as the shared
                   packages its projects build against (the projects it touches are found from its diff)
 

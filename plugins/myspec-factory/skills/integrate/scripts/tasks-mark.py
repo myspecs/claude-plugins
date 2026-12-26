@@ -5,6 +5,10 @@ Status normally changes through the MCP tool set_task_status; use --done only wh
 turned off (the fallback edit).
 
 Usage: tasks-mark.py --file .specs/<bundle>/tasks.md --tasks 22,23,24 [--done] [--note "<text>" ...] [--dry-run]
+       tasks-mark.py --file .specs/<bundle>/tasks.md --merged-from .specs/<bundle>/factory-sessions.json [--dry-run]
+  --merged-from  add "Merged: PR #<n> (<short sha>)" under every task of every merged assignment in the team
+             registry: all notes of a milestone in one write. A task that already names that pull request in a
+             Merged note is left as it is, so running it again adds only what is new
   --done     flip each task's `- [ ]` or `- [-]` (in progress) to `- [x]` (a task already `[x]` is left as it is)
   --note     add `  - <text>` under each task, after its last indented line; repeatable. Use the
              plugin's sub-bullet names: "Merged: PR #123 (abc1234)", "Clarification: ...", "Progress: ..."
@@ -18,6 +22,7 @@ Then upload the file with `update_spec_file` and the `expected_version` of the r
 Exit codes: 0 ok, 1 not found or ambiguous, 2 usage.
 """
 import argparse
+import json
 import re
 import sys
 
@@ -26,16 +31,51 @@ def indent(line):
     return len(line) - len(line.lstrip(" \t"))
 
 
+def merged_notes(path):
+    """({task id: [note, ...]}, [messages]) of the merged assignments; None instead of the notes when unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            assignments = [s for e in json.load(f)["team"] for s in e.get("assignments") or []]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, [f"cannot read the registry {path}: {e!r}"]
+    out, messages = {}, []
+    for s in assignments:
+        if s.get("status") != "merged":
+            continue
+        if not s.get("pr") or not s.get("merge_sha"):
+            messages.append(f"{s.get('id')} is merged but has no pr or merge_sha in the registry; no note for it")
+            continue
+        for t in str(s["tasks"]).split(","):
+            out.setdefault(t.strip(), []).append(f"Merged: PR #{s['pr']} ({s['merge_sha'][:7]})")
+    return out, messages
+
+
 def main():
     p = argparse.ArgumentParser(description="Mark tasks done and add notes in tasks.md.",
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     p.add_argument("--file", required=True)
-    p.add_argument("--tasks", required=True, help="comma-separated task ids, e.g. 22,23,24 or 2.1,2.2")
+    p.add_argument("--tasks", help="comma-separated task ids, e.g. 22,23,24 or 2.1,2.2")
+    p.add_argument("--merged-from", metavar="REGISTRY", help="take the tasks and their Merged notes from the team registry")
     p.add_argument("--done", action="store_true")
     p.add_argument("--note", action="append", default=[])
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
-    if not a.done and not a.note:
+    notes = {}   # task id -> its own notes
+    if a.merged_from:
+        if a.tasks or a.done or a.note:
+            p.error("--merged-from takes no --tasks, --done or --note")
+        notes, messages = merged_notes(a.merged_from)
+        for s in messages:
+            print(f"tasks-mark: {s}", file=sys.stderr)
+        if notes is None:
+            return 1
+        if not notes:
+            print("no merged assignment in the registry; nothing written")
+            return 0
+        a.tasks = ",".join(notes)
+    elif not a.tasks:
+        p.error("pass --tasks or --merged-from")
+    elif not a.done and not a.note:
         p.error("nothing to do: pass --done, --note, or both")
     for n in a.note:
         if "\n" in n or "\r" in n or not n.strip():
@@ -89,10 +129,11 @@ def main():
         while end < len(lines) and lines[end].strip() and indent(lines[end]) > base:
             end += 1
         block = {ln.strip() for ln in lines[i + 1:end]}
+        named = set(re.findall(r"(?m)^- Merged: PR #(\d+)\b", "\n".join(block)))
         pad = line[:base] + "  "
         add = []
-        for n in a.note:
-            if f"- {n.strip()}" in block:
+        for n in notes.get(t, a.note):
+            if f"- {n.strip()}" in block or (notes and re.match(r"Merged: PR #(\d+)", n).group(1) in named):
                 changes.append(f"note already there: {n.strip()[:60]}")
             else:
                 add.append(f"{pad}- {n.strip()}{eol}")

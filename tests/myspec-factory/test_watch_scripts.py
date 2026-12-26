@@ -203,6 +203,20 @@ class WatchScriptsTest(unittest.TestCase):
         self.assertEqual(wait("fail", "exit 1", *since), (1, "fail minutes=17 u"))
         self.assertEqual(wait("pass", "exit 0"), (0, "pass u"))
 
+    def test_check_wait_for_a_review_ignores_checks(self):
+        head = "a" * 40
+
+        def wait(title, verdict, *args):
+            with open(os.path.join(self.tmp, "comments.json"), "w") as f:
+                json.dump({"comments": [{"authorAssociation": "OWNER", "createdAt": "2026-12-24T10:17:40Z", "url": "u",
+                           "body": f"## Independent {title}\n- Head: {head}\n- Verdict: {verdict}\n"}]}, f)
+            return subprocess.run([CHECK_WAIT, self.clone, "7", head, "--interval", "1", "--max-minutes", "0", *args],
+                                  capture_output=True, text=True, env=self.env, timeout=20).returncode
+
+        review = ("--kind", "review")
+        self.assertEqual([wait("review", v, *review) for v in ("pass", "fail", "unfinished")], [0, 1, 3])
+        self.assertEqual((wait("check", "pass", *review), wait("review", "pass"), wait("review", "pass", "--kind", "x")), (3, 3, 2))
+
     def registry(self, **assignment):
         path = os.path.join(self.tmp, "factory-sessions.json")
         with open(path, "w") as f:

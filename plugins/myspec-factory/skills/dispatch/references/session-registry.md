@@ -42,6 +42,7 @@ Every agent session the manager starts, and every assignment it gives one, is re
           "pr": 57,
           "autofix": "on",
           "verified_sha": null,
+          "verified_by": null,
           "check_sha": null,
           "merge_sha": null,
           "hold_until": null,
@@ -73,7 +74,8 @@ One `team` entry per agent **session**. `agent` is the team slot (`a1`, `a2`, �
   - `tasks`: the group's task numbers as one string (`"4,5,7"`, or `"12"`).
   - `status`: `running`, `pushed` (branch seen, no pull request yet), `pr-open`, `blocked`, `merged`, `failed`, `reassigned` (moved to a replacement session).
   - `autofix`: `on` once the agent (or the manager) enabled Auto-fix for the pull request, `unavailable` with the reason in `notes`, `unknown` before a pull request exists.
-  - `verified_sha`: the head the manager's last verification pass covered. `integrate`'s ready-to-merge gate compares it with the pull request's head.
+  - `verified_sha`: the head the last review covered. `integrate`'s ready-to-merge gate compares it with the pull request's head.
+  - `verified_by`: who read the diff for that review: `subagent:<model>`, `cloud:<session id>`, `local:<id>`, or `same-diff` when only a branch update moved the head. The script refuses a `verified_sha` without it, because the manager never reviews a diff itself (`integrate`'s `references/review.md`).
   - `check_sha`: with `policy.ci: ignored`, the head the project's full check last passed on (`integrate` §2c). `null` when CI is used.
   - `merge_sha`: the merge commit once the pull request merged (what `postmerge-watch.sh` watched).
   - `hold_until`: a release hold, as one line (`released: PR #1659 (b0984fb3) in production`, or `milestone 2 gate passed` for work built ahead, `dispatch` §0c); `null` once lifted. The pull request stays a draft with a `HOLD:` first line while it is set (`integrate` §3).
@@ -127,7 +129,7 @@ The run-start answers live under a top-level `policy` key; `dispatch` and `integ
   Put them together in the next assignment that touches the same files, or in one group of their own, at most three such tasks per milestone; ask for more. A problem found while checking a small follow-up goes into the report, not into another one. Add the task to `tasks.md` as `integrate`'s `references/milestone-gate.md` says (append only, numbers go on), in the current milestone when that is still open, and list every one in the milestone summary. The pull request goes through the same verification and gate as any other.
 - `permissions`: standing permissions the user gave in the conversation that no rule above expresses, in their words (`registry.py … permit`). Each adds to the autonomy level for exactly what it says and never lifts a prohibition. Only `permit` changes the saved list, `policy` never does. A saved one the user no longer wants is removed with `permit --remove "<its text>"`, also when this run never had it.
 - `run_mode`: `standard` (default) or `light` (the output style's Light mode).
-- `reviewer`: the bare GitHub login whose approval gates the merge (it is passed to `pr-watch.sh --reviewer`), or `manager` when the project has no reviewer. With `manager`, your own verification is the review: `gate.py --reviewer manager`, no `--rerequest`, and the brief tells agents to request no review; an assignment that waits for "the review" waits for your verification. Keep any explanation elsewhere, for example in `contract_notes`.
+- `reviewer`: the bare GitHub login whose approval gates the merge (it is passed to `pr-watch.sh --reviewer`), or `manager` when the project has no reviewer. With `manager`, the review you order (`integrate`'s `references/review.md`) is the review: `gate.py --reviewer manager`, no `--rerequest`, and the brief tells agents to request no review; an assignment that waits for "the review" waits for your verification. Keep any explanation elsewhere, for example in `contract_notes`.
 - `minor_defaults`: `owner` (default: every doubt and worker deviation goes to the owner) or `manager`. With `manager`, the manager decides doubts and deviations that are low-impact UX or implementation details — wording and labels, ordering and tie-break rules, counting conventions, test-only choices — and change no API or wire shape, data model, security or authorization, requirement scope, or user-visible flow. It records each as a numbered Clarification marked `(manager default, owner may reverse)`, relays it to the worker, and lists them in the next report and in the milestone summary. Anything else still goes to the owner.
 
 `registry.py … policy` also saves these run rules, all but `team_size` and `required_checks`, in `.specs/factory-policy.json`: the repository's last answers. The next run reads them with `registry.py … policy-defaults` and asks the user to confirm them in one question instead of asking each again. They are never applied without that answer. The same file holds `cloud_env`, the answer to keep the account's default cloud environment, which `cloud-env.py` writes and reads (`setup` §3a).
@@ -221,7 +223,7 @@ python3 <plugin root>/skills/dispatch/scripts/registry.py --file .specs/<bundle>
 | `queue --agent SEL G … \| --clear` | Replace the agent's planned queue (groups such as `"12,13"`, in order) |
 | `move --group G --to SEL` | Rebalance: take a planned group from whichever queue holds it and put it first in SEL's queue; a started group is never moved |
 | `assign --agent SEL --tasks G --title --branch [--assigned-at]` | Give the agent its next assignment: appends it with `status: running`, drops the group from its queue, sets the agent `running`, prints the id (`a<k>-<n>`) |
-| `set --assignment SEL key=value…` | Update `status`, `pr`, `branch`, `title`, `autofix`, `verified_sha`, `merge_sha`, `hold_until` or `stacked_on` |
+| `set --assignment SEL key=value…` | Update `status`, `pr`, `branch`, `title`, `autofix`, `verified_sha` with `verified_by`, `check_sha`, `merge_sha`, `hold_until` or `stacked_on` |
 | `note (--agent SEL \| --assignment SEL) "text"` | Append to the entry's `notes` |
 | `artifact --url --published-at [--run-key]` | Record the repository's factory board for this run and in `.specs/factory-board.json`; prints the run key |
 | `board` | Print the board URL to reuse (the `CLAUDE.md`/`AGENTS.md` board block, else this registry, else `.specs/factory-board.json`; source on stderr); exit 1 when none. The registry file need not exist yet |

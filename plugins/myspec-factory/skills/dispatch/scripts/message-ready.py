@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check a filled message before it is sent to a cloud session, so a half-filled one never goes out.
 
-Usage: message-ready.py <file> --kind agent|assignment|check
+Usage: message-ready.py <file> --kind agent|assignment|check|review
   agent        the agent brief (references/worker-brief.md § Agent brief), with its first assignment
   assignment   a later assignment message (same file, § Assignment message)
   check        a checker's brief (the integrate skill's references/independent-check.md), new or reused checker
+  review       a reviewer's message (the integrate skill's references/review.md)
 
 Put it in front of the send command, joined with &&, so that a failure stops the send:
   message-ready.py <file> --kind check && claude -p "$(cat <file>)" --cloud <session_id> </dev/null
@@ -67,7 +68,20 @@ KINDS = {
         "placeholders": (
             "pull request #<n>", "pull/<n>/", "gh pr comment <n>", "<owner/repo>", "<full head sha>", "<minutes>",
             "<setup commands, in order>", "exactly this one command: <command>", "<base sha>",
-            "<none, or the one or two exact checks>", "<the tasks' acceptance criteria", "<each Clarification that binds"),
+            "<none, or the one or two exact checks>", "<the tasks' acceptance criteria", "<each Clarification that binds",
+            "<where to look with care"),
+        "ending": None,
+    },
+    "review": {
+        "first": (r"Review pull request #\d+ of \S+ at commit [0-9a-f]{40}\. .*", "Review pull request #<n> of <owner/repo> at commit <full head sha>. ..."),
+        "sections": ("## Independent review", "## For this pull request", "## Acceptance criteria",
+                     "## Decisions that change or explain", "## Test checklist"),
+        "text": (("all nine steps", r"(?ms)^1\. .*^5\. .*^9\. "), ("the range to review", r"git diff [0-9a-f]{40}\.\.\.[0-9a-f]{40}")),
+        "placeholders": (
+            "pull request #<n>", "<owner/repo>", "<full head sha>", "<base sha>", "<where and how to read the code>",
+            "<what this review covers>", "<where the report goes>", "<open pull requests to compare>",
+            "<what makes this change risky", "<the tasks' acceptance criteria", "<each Clarification that binds",
+            "<the numbered items of"),
         "ending": None,
     },
 }

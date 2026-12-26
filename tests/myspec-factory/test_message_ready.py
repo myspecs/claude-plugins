@@ -32,7 +32,8 @@ def template(path, heading=None):
 
 BRIEF = "dispatch/references/worker-brief.md"
 TEMPLATES = {"agent": template(BRIEF, "## Agent brief"), "assignment": template(BRIEF, "## Assignment message"),
-             "check": template("integrate/references/independent-check.md")}
+             "check": template("integrate/references/independent-check.md"),
+             "review": template("integrate/references/review.md")}
 SHA = "0123456789abcdef0123456789abcdef01234567"
 ASSIGNMENT = """Software Factory Manager: assignment a1-2 for Ada: task 3, 4: goals
 
@@ -60,7 +61,8 @@ def filled_check():
     text = TEMPLATES["check"]
     for a, b in (("<n>", "7"), ("<owner/repo>", "o/r"), ("<full head sha>", SHA), ("<minutes>", "44"), ("<base sha>", "main"),
                  ("<setup commands, in order>", "npm ci"), ("<command>", "npm run check"),
-                 ("<none, or the one or two exact checks>", "none")):
+                 ("<none, or the one or two exact checks>", "none"),
+                 ("<where to look with care and what is already known, or none>", "none")):
         text = text.replace(a, b)
     text = re.sub(r"(?m)^<the tasks' acceptance.*$", "- AC1: x", text)
     return re.sub(r"(?m)^<each Clarification.*$", "none", text)
@@ -79,7 +81,7 @@ class MessageReadyTest(unittest.TestCase):
         with open(os.path.join(SKILLS, BRIEF), encoding="utf-8") as f:
             whole_brief = f.read()
         for kind, k in ready.KINDS.items():
-            text = TEMPLATES["check"] if kind == "check" else whole_brief
+            text = TEMPLATES[kind] if kind in ("check", "review") else whole_brief
             for want in k["placeholders"]:
                 self.assertIn(want, text, kind)
             for want in k["sections"]:

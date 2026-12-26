@@ -3,9 +3,11 @@
 # Run it as a background Bash command with `timeout: 7200000` (a session may stop it after 30 minutes without one):
 # it wakes the manager once, when the result is there.
 #
-# Usage: check-wait.sh <repo-clone-dir> <pr-number> <head-sha> [--since <time>]
+# Usage: check-wait.sh <repo-clone-dir> <pr-number> <head-sha> [--kind check|review] [--since <time>]
 #                      [--interval <seconds>] [--max-minutes <n>]
 #   <head-sha>      the full 40-character sha the checker was told to check.
+#   --kind          check (default) waits for "## Independent check", review for a cloud or local reviewer's
+#                   "## Independent review" (the integrate skill's references/review.md), which has no full check.
 #   --since         ignore results posted before this time (UTC, like 2026-12-24T08:43:27Z). Pass the
 #                   time the checker was started, so an earlier result for the same head does not count.
 #   --interval      seconds between polls (whole number, at least 10; default 60).
@@ -35,15 +37,18 @@ head=${3:?full head sha}
 shift 3
 since=""
 interval=60
+kind=check
 max_minutes=90
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) since=${2:?--since needs a time}; shift 2 ;;
+    --kind) kind=${2:?--kind needs check or review}; shift 2 ;;
     --interval) interval=${2:?--interval needs seconds}; shift 2 ;;
     --max-minutes) max_minutes=${2:?--max-minutes needs a number}; shift 2 ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
 done
+case "$kind" in check|review) ;; *) echo "--kind must be check or review"; exit 2 ;; esac
 case "$pr" in ''|*[!0-9]*) echo "pull request must be a number"; exit 2 ;; esac
 case "$head" in *[!0-9a-f]*) echo "head must be a full lowercase sha"; exit 2 ;; esac
 [ "${#head}" = 40 ] || { echo "head must be a full 40-character sha"; exit 2; }
@@ -62,8 +67,8 @@ jq_check='[.comments[]
   | select(.authorAssociation as $a | ["OWNER","MEMBER","COLLABORATOR"] | index($a))
   | select(.createdAt >= "'"$since"'")
   | (.body | split("\n") | map(sub("\\s+$"; ""))) as $l
-  | select($l[0] == "## Independent check" and ($l | index("- Head: '"$head"'")) != null)
-  | {v: (if ($l | index("- Verdict: fail")) then "fail" elif ($l | index("- Verdict: pass")) then (if any($l[]; test("^- Full check: .*(->|→) exit 0([^0-9]|$)")) then "pass" else "pass full-check=not-clean" end) elif ($l | index("- Verdict: unfinished")) then "unfinished" else "" end), url, createdAt}
+  | select($l[0] == "## Independent '"$kind"'" and ($l | index("- Head: '"$head"'")) != null)
+  | {v: (if ($l | index("- Verdict: fail")) then "fail" elif ($l | index("- Verdict: pass")) then (if "'"$kind"'" == "review" or any($l[]; test("^- Full check: .*(->|→) exit 0([^0-9]|$)")) then "pass" else "pass full-check=not-clean" end) elif ($l | index("- Verdict: unfinished")) then "unfinished" else "" end), url, createdAt}
   | select(.v != "")] | sort_by(.createdAt) | last // empty
   | "\(.v)" + (if "'"$since"'" == "" then "" else " minutes=\(((.createdAt | fromdateiso8601) - ("'"$since"'" | fromdateiso8601)) / 60 | floor)" end) + " \(.url)"'
 
@@ -73,7 +78,7 @@ while true; do
   if out=$(gh pr view "$pr" --json comments --jq "$jq_check" 2>/dev/null); then
     fails=0
     if [ -n "$out" ]; then
-      echo "$(date -u +%H:%M:%SZ) check PR #$pr $(printf '%s' "$head" | cut -c1-8) verdict=$out"
+      echo "$(date -u +%H:%M:%SZ) $kind PR #$pr $(printf '%s' "$head" | cut -c1-8) verdict=$out"
       case "$out" in "pass full-check="*|unfinished*) exit 3 ;; pass*) exit 0 ;; *) exit 1 ;; esac
     fi
   else

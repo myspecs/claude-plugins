@@ -2,6 +2,7 @@
 
 Run from the repository root: python3 -m unittest discover -s tests/myspec-factory -v
 """
+import json
 import os
 import subprocess
 import sys
@@ -104,6 +105,28 @@ class TasksMarkTest(unittest.TestCase):
         self.assertIn("```markdown\n- [ ] 3\\. An example inside a code fence\n```", text)
         self.assertIn("- [x] 3\\. Third task", text)
         self.assertTrue(text.endswith("### Lane 1: core\n- Tasks (in order): 1, 2\n"))
+
+    def test_merged_notes_from_the_registry_in_one_write(self):
+        reg = os.path.join(self.tmp.name, "factory-sessions.json")
+        rows = [("1,2", 9, "a" * 40, "merged"), ("T1", 10, "b" * 40, "merged"), ("3", 11, None, "pr-open"),
+                ("T10", 12, None, "merged"), ("2", 8, "c" * 40, "failed")]
+        with open(reg, "w") as f:
+            json.dump({"team": [{"assignments": [
+                {"id": f"a1-{i}", "tasks": t, "pr": p, "merge_sha": m, "status": s} for i, (t, p, m, s) in enumerate(rows)]}]}, f)
+        self.run_cmd("--tasks", "1", "--note", "Merged: PR #9 (aaaaaaaaa)")   # an older note, another sha length
+        r = self.run_cmd("--merged-from", reg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("a1-3 is merged but has no pr or merge_sha", r.stderr)
+        once = self.text()
+        self.assertEqual(once.count("Merged: PR #9"), 2)
+        self.assertIn("  - _Dependencies: 1_\n  - Merged: PR #9 (aaaaaaa)\n", once)
+        self.assertIn("- [ ] T1 Spec Kit one (file: a.ts)\n  - Merged: PR #10 (bbbbbbb)\n", once)
+        self.assertEqual(once.count("Merged:"), 3)
+        self.assertEqual(self.run_cmd("--merged-from", reg).returncode, 0)
+        self.assertEqual(self.text(), once)
+        self.assertEqual(self.run_cmd("--merged-from", reg, "--done").returncode, 2)
+        self.assertEqual(self.run_cmd("--merged-from", "/nonexistent").returncode, 1)
+        self.assertEqual(self.run_cmd("--done").returncode, 2)
 
     def test_unknown_task_writes_nothing(self):
         r = self.run_cmd("--tasks", "1,99", "--done")

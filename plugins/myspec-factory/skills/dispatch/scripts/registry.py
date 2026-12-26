@@ -35,8 +35,10 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
         give the agent its next assignment (one pull request): appends it with status running, removes
         the group from the agent's queue, sets the agent running, prints the assignment id (a1-2)
   registry.py set --file F --assignment SEL key=value ...
-        keys: status, pr (int), branch, title, autofix, verified_sha, check_sha, merge_sha, hold_until, stacked_on;
-              value null -> null
+        keys: status, pr (int), branch, title, autofix, verified_sha, verified_by, check_sha, merge_sha, hold_until,
+              stacked_on; value null -> null. verified_sha needs verified_by in the same call: who read the diff,
+              subagent:<model>, cloud:<session id>, local:<id>, or same-diff (a branch update left the pull
+              request's own diff unchanged). The manager never reviews itself (integrate references/review.md)
   registry.py note --file F (--agent SEL | --assignment SEL) "text"   appends "; [HH:MMZ] text" to notes
   registry.py artifact --file F --url https://claude.ai/... --published-at ISO [--run-key K]
         records the repository's factory board for this run (run key generated when omitted, kept
@@ -119,8 +121,9 @@ AGENT_KEYS = ("status", "session_id", "url", "path", "agent_name", "cloud_title"
 # Person-style agent names (computing pioneers), handed out in order; a slot keeps its name for the run.
 NAMES = ("Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis", "Margaret", "Ken", "Radia", "Edsger",
          "Frances", "Donald", "Katherine", "John", "Hedy", "Tim", "Annie", "Guido", "Jean", "Bjarne")
+REVIEWER_RE = re.compile(r"subagent:(?!fork$)[\w.-]+|cloud:(session|cse)_\w+|local:[\w-]+|same-diff")
 NAME_RE = re.compile(r"^[A-Z][A-Za-z]{1,19}$")
-SET_KEYS = ("status", "pr", "branch", "title", "autofix", "verified_sha", "check_sha", "merge_sha",
+SET_KEYS = ("status", "pr", "branch", "title", "autofix", "verified_sha", "verified_by", "check_sha", "merge_sha",
             "hold_until", "stacked_on")
 # Run rules with a fixed set of values, and the ones the next run in the repository starts from.
 POLICY_VALUES = {"ci": ("required", "ignored"), "run_mode": ("standard", "light"),
@@ -602,7 +605,7 @@ def cmd_assign(a):
     asg = {
         "id": f"{e.get('agent')}-{n}", "seq": seq, "tasks": group, "title": a.title, "branch": a.branch,
         "assigned_at": a.assigned_at or now_iso(), "status": "running", "pr": None, "autofix": "unknown",
-        "verified_sha": None, "check_sha": None, "merge_sha": None, "hold_until": None, "stacked_on": None, "notes": a.notes or "",
+        "verified_sha": None, "verified_by": None, "check_sha": None, "merge_sha": None, "hold_until": None, "stacked_on": None, "notes": a.notes or "",
     }
     guard(asg)
     queue = e.setdefault("queue", [])
@@ -619,7 +622,19 @@ def cmd_set(a):
     data = load(a.file)
     i, j = find_assignment(data, a.assignment)
     s = team_of(data)[i]["assignments"][j]
-    for k, v in pairs(a.pairs):
+    given = dict(pairs(a.pairs))
+    if given.get("verified_sha", "null") != "null" and given.get("verified_by", "null") == "null":
+        die("verified_sha needs verified_by=<reviewer> in the same call: subagent:<model>, cloud:<session id>, "
+            "local:<id> or same-diff. Not reviewed by one of these: build the review message with build-message.py "
+            "review and give it to a reviewer (the integrate skill's references/review.md)", 2)
+    if given.get("verified_by", "null") != "null":
+        if not REVIEWER_RE.fullmatch(given["verified_by"]):
+            die(f"verified_by must be subagent:<model>, cloud:<session id>, local:<id> or same-diff, got {given['verified_by']!r}", 2)
+        if given["verified_by"] == "same-diff" and not s.get("verified_sha"):
+            die("same-diff needs an earlier review of this pull request, and there is none", 2)
+        if given["verified_by"].split(":", 1)[-1] == team_of(data)[i].get("session_id"):
+            die("an agent never reviews its own pull request", 2)
+    for k, v in given.items():
         if k not in SET_KEYS:
             die(f"cannot set {k!r}; allowed: {', '.join(SET_KEYS)}", 2)
         guard(v)
