@@ -18,7 +18,9 @@
 # "- Full check: <command> -> exit 0, ...": with another exit code, or without that line, it proves nothing yet.
 #
 # Lines and exit codes:
-#   <time> check PR #<n> <head8> verdict=pass <comment url>   exit 0
+# With --since, "minutes=<m>" before the url says how long the result took: record it as `last:` in
+# .specs/check-sessions.md, because the next check's time limit comes from it.
+#   <time> check PR #<n> <head8> verdict=pass [minutes=<m>] <comment url>   exit 0
 #   <time> check PR #<n> <head8> verdict=pass full-check=not-clean <comment url>   exit 3: not a pass yet
 #   <time> check PR #<n> <head8> verdict=fail <comment url>   exit 1
 #   <time> check PR #<n> <head8> verdict=unfinished <comment url>   exit 3: no result, not a pass
@@ -62,7 +64,8 @@ jq_check='[.comments[]
   | (.body | split("\n") | map(sub("\\s+$"; ""))) as $l
   | select($l[0] == "## Independent check" and ($l | index("- Head: '"$head"'")) != null)
   | {v: (if ($l | index("- Verdict: fail")) then "fail" elif ($l | index("- Verdict: pass")) then (if any($l[]; test("^- Full check: .*(->|→) exit 0([^0-9]|$)")) then "pass" else "pass full-check=not-clean" end) elif ($l | index("- Verdict: unfinished")) then "unfinished" else "" end), url, createdAt}
-  | select(.v != "")] | sort_by(.createdAt) | last // empty | "\(.v) \(.url)"'
+  | select(.v != "")] | sort_by(.createdAt) | last // empty
+  | "\(.v)" + (if "'"$since"'" == "" then "" else " minutes=\(((.createdAt | fromdateiso8601) - ("'"$since"'" | fromdateiso8601)) / 60 | floor)" end) + " \(.url)"'
 
 started=$(date +%s)
 fails=0

@@ -62,7 +62,7 @@ For every assignment:
 5. Stacking and z-index, visibility, layout and colours are invisible to a DOM-less test runner. For such a change, check it in a real browser (Playwright or headless Chromium against the running app or a faithful harness), or say plainly in the pull request body that it was not verified visually. Never claim it works otherwise.
 6. One commit per task, in the order given: "feat: task <N> <title> (FR-00X, NFR-00Y)" (or `test:` / `chore:` / `docs:` as fits).
 7. Push the branch. If `gh` is authenticated (`gh auth status`), open a pull request against <default branch> with the title the assignment gives, whose body ends with the report below. If `gh` is not available but GitHub MCP tools are (for example `create_pull_request`), open it with them. With neither, end your final message with the pushed branch name and the same report; the manager opens the pull request.
-   When `CI:` above says ignored, open it before the full check, so that the separate check can run at the same time as yours: once everything else in this list is done and pushed, open it as a draft (`gh pr create --draft`) whose report says `- Test run: running since <UTC time>`, then run the full check in the same turn. It passes: put the result on that line and mark the pull request ready (`gh pr ready <n>`, or `update_pull_request` with `draft: false`). It fails: fix, push once, run it again, and mark it ready only when it passed. Never mark it ready before. Not for a pull request that stays a draft anyway (`## Release hold`, `BLOCKED:`): run the full check first there.
+   When `CI:` above says ignored, open it before the full check, so that the separate check can run at the same time as yours: once everything else in this list is done and pushed, open it as a draft (`gh pr create --draft`) whose report says `- Test run: running since <UTC time>`, then run the full check in the same turn. It passes: put the result on that line and mark the pull request ready (`gh pr ready <n>`, or `update_pull_request` with `draft: false`). It fails: fix, push once, run it again, and mark it ready only when it passed. Never mark it ready before. The Software Factory Manager may mark it ready and merge it earlier, when a separate check of the same commit passed: then stop your own check of it, push nothing more to that branch, and go on with your next assignment. When your check has already found a failure, end your turn with that test and its output instead. Not for a pull request that stays a draft anyway (`## Release hold`, `BLOCKED:`): run the full check first there.
 8. Request the review at once (after step 7 marked the pull request ready): `gh pr edit <n> --add-reviewer <reviewer>`. Then confirm `gh pr view <n> --json reviewRequests` lists it. A review bot does not start until it is requested, so a pull request without a request waits forever with every check green.
 
 ## Factory report (paste at the end of the PR body)
@@ -74,7 +74,7 @@ For every assignment:
 - Task <N> …: <one line for each decision task or blocked task>
 - Requirements: FR-00X, NFR-00Y
 - Tests added: <files>
-- Test run: <command> -> exit <code>, <pass/fail counts> (or: running since <UTC time>, on a draft whose full check still runs)
+- Test run: <command> -> exit <code>, <pass/fail counts> (the real exit code of the whole run, first on the line, also when a failed test passed alone afterwards; or: running since <UTC time>, on a draft whose full check still runs)
 - Revert checks: <per test: what was broken, which test failed>
 - Small fixes: none | <commit, file, the defect, the test that proves it>
 - Constitution check: pass / failed (<violations>)
@@ -159,7 +159,7 @@ After the pull request exists, watch it until it is approved. After every push, 
 
 ## Assignment message
 
-The first assignment goes at the end of the agent brief under `## Assignment a<k>-1: <summary>`; every later one is sent alone, as the doorbell (`claude -p "$(cat <file>)" --cloud <session_id>`). Build the verbatim sections with `build-brief.py --no-constitution`.
+The first assignment goes at the end of the agent brief under `## Assignment a<k>-1: <summary>`; every later one is sent alone, as the doorbell (`claude -p "$(cat <file>)" --cloud <session_id>`). Build the verbatim sections with `build-brief.py --no-constitution`, and check the filled text with `message-ready.py` before it is sent (the dispatch skill's §4 and §5).
 
 ```markdown
 Software Factory Manager: assignment a<k>-<n> for <name>: task <N1>, <N2>, …: <summary>
@@ -172,7 +172,7 @@ This is your next assignment, <name>. Your standing rules from the agent brief s
 - Blocked rule: <per task, as the manager decided: "a stuck task blocks the tasks after it that depend on it: commit the tasks before it, then report BLOCKED: naming that task" or "only itself: commit the other tasks and report BLOCKED: naming that task">
 - Extra commands for this assignment: <setup, test or lint commands of a project the agent brief did not list, or none>
 
-<!-- build-brief.py emits these three sections; keep its headings, even for one task. -->
+<!-- build-brief.py emits these sections, for a brownfield bundle the solution excerpts too; keep its headings, even for one task. -->
 ## Tasks (in order)
 ### Task <N1>: <title>  (milestone <M>: <name>)
 <task block verbatim, including implementation details, Acceptance Criteria, _Dependencies_, _Requirements_, _Complexity_>

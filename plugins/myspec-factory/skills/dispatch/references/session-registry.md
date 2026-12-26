@@ -244,8 +244,16 @@ Agent `SEL`: the slot (`a1`, meaning its live session), the agent's name (`Ada`,
 - Send work or steer: look up the agent (`show`), its `session_id` and `path`; with a board, write the message into `mail/sfm~<worker_id>` first, then ring the doorbell with the same full text (`board` skill §5: `claude -p … --cloud <session_id>` for a cloud agent, `SendMessage` to `agent_name` only for a local `claude --bg` agent). Record what was sent and how in `notes`.
 - Check: open `url`, or `/tasks` in an interactive session; `claude --teleport <session_id>` to pull a branch locally.
 - Integrate: match pull requests to assignments by `branch` or by the task numbers in the title (`task 4, 5, 7:`); set `pr` and `status` on the assignment.
-- Resume after a manager restart: do § Read the rules again, then read the registry; agents with `status: "running"` have open assignments to check, and `idle` agents are ready for their next group, before anything new is assigned.
+- Resume after a manager restart (§ Restart the manager): do § Read the rules again, then read the registry; agents with `status: "running"` have open assignments to check, and `idle` agents are ready for their next group, before anything new is assigned.
 - Unattended shifts have no local disk that persists between runs; they put the team (slot, name, session id, rung, queue, open assignments) into their report comment on the tracking issue and read the previous comment at the start of the next shift.
+
+## Restart the manager
+
+A restart loads a new plugin version. Prepare it, then ask the user to do it; a session cannot restart itself.
+
+1. Before: write every open pull request, agent and running check to the run log (head sha, session id, the `--since` time and limit of each wait), then TaskStop the Monitors and background waits. Agents and checkers keep working.
+2. The user updates the plugin and types `/restart`. While Remote Control is connected Claude Code refuses it: then `/exit`, and in the same folder `claude --resume <this session's id> --remote-control "<its name>"`, with the options the session was started with (`--model`, `--effort`, `--permission-mode`). Give the user that whole line, filled in. A session resumed without `--remote-control` is not connected, and may lack `list_events`.
+3. After: load the session tools first (`cloud-agent-tools.md` § Check what this session has), because a wait or a watch depends on them. Then § Read the rules again, arm the team watch (`watch-command`) and each open check's wait with its old `--since`, and go on.
 
 ## Read the rules again
 

@@ -2,12 +2,14 @@
 """Ready-to-merge gate for one factory pull request (the integrate skill, section 3). Read-only.
 
 Usage: gate.py <repo-clone-dir> <pr-number> --reviewer <login|manager> [--verified-sha <sha>]
-               [--ci required|ignored] [--check-sha <sha>] [--paths <path> ...]
+               [--ci required|ignored] [--check-sha <sha>] [--own-check "<reason>"] [--paths <path> ...]
   --reviewer      the login whose approval gates the merge (the registry's policy.reviewer), or the word
                   `manager` when the project has no reviewer and your own verification is the review
   --ci            the registry's policy.ci. `ignored`: GitHub's checks are not read; --check-sha replaces them
   --check-sha     with --ci ignored: the head the project's full check last passed on (the assignment's
                   check_sha in the registry)
+  --own-check     with --ci ignored: why the agent's own full check, still running or not clean, does not stop
+                  this merge (integrate §2c: a separate check passed on these files). It needs --check-sha
   --verified-sha  the head your own last verification covered (the assignment's verified_sha in the registry)
   --paths         extra paths that count as this pull request's area for item 7, such as the shared
                   packages its projects build against (the projects it touches are found from its diff)
@@ -30,7 +32,9 @@ Runs every item of the gate from fresh GitHub state and prints one line per item
                under src/, data/, prompts/, skills/, templates/, agents/, commands/ or output-styles/,
                where Markdown is shipped content (skill catalogs, prompts, plugin skills). .txt never is
   6 report     not a draft; no BLOCKED: or HOLD: first line; no BLOCKED: or "- Open question:" line in the
-               newest Factory report, and no "- Test run: running since ..." (warns on report lines that say "pending")
+               newest Factory report (warns on report lines that say "pending"). With --ci ignored also the
+               report's "- Test run:" line: running, or a first "-> exit <code>" that is not 0, fails unless
+               --own-check gives the reason; no exit code at all is a warning
   7 base       the base gained nothing in this pull request's areas since its merge base (documentation
                on either side is ignored; an area is projects/<x>, packages/<x> and the like, else the
                top-level directory or file), and its
@@ -146,6 +150,7 @@ def main():
     p.add_argument("--verified-sha")
     p.add_argument("--ci", choices=("required", "ignored"), default="required")
     p.add_argument("--check-sha")
+    p.add_argument("--own-check", metavar="REASON")
     p.add_argument("--paths", nargs="*", default=[])
     a = p.parse_args()
     clone = os.path.abspath(a.clone)
@@ -155,6 +160,10 @@ def main():
 
     if a.check_sha and a.ci != "ignored":
         print("gate: --check-sha goes with --ci ignored; with CI in use its checks are the proof", file=sys.stderr)
+        return 2
+    if a.own_check is not None and not (a.ci == "ignored" and a.check_sha and a.own_check.strip()):
+        print("gate: --own-check takes a reason, and goes with --ci ignored and the --check-sha of a separate check",
+              file=sys.stderr)
         return 2
     by_manager, ci_ignored = a.reviewer.lower() == "manager", a.ci == "ignored"
     # What a new head needs before the gate can pass again, for the messages below.
@@ -341,13 +350,26 @@ def main():
             problems.append(f"first line: {first[:120]}")
         for ln in report.splitlines():
             s = ln.strip().lstrip("-* ").strip()
-            if (s.startswith("BLOCKED:") or ln.strip().startswith("- Open question:")
-                    or re.match(r"Test run:\s*running\b", s, re.I)):   # the agent's own full check has no result yet
+            if s.startswith("BLOCKED:") or ln.strip().startswith("- Open question:"):
                 problems.append(ln.strip()[:120])
+        # The agent's own full check. The first exit code counts: a line can go on to name the clean repeat of one test.
+        own = next((ln.strip() for ln in report.splitlines() if re.match(r"[-*]?\s*\**Test run:", ln.strip(), re.I)), "")
+        code = re.search(r"(?:->|→)[\s*`]*exit(?: code)?[\s*`]*(\d+)", own)
+        running = re.match(r"[-*]?\s*\**Test run:[\s*]*running\b", own, re.I)
+        if running or (ci_ignored and code and int(code.group(1)) != 0):
+            state6 = "still runs" if running else f"ended with exit {code.group(1)}"
+            if a.own_check:
+                say("WARN", 6, "own check", f"the agent's own full check {state6}; accepted: {a.own_check.strip()[:160]}")
+            else:
+                problems.append(f"the agent's own full check {state6} ({own[:100]}); integrate §2c says when "
+                                "a separate check is enough (--own-check)")
+        elif ci_ignored and not code:
+            say("WARN", 6, "own check", "the report's Test run line has no '-> exit <code>'" if own else
+                "the report has no '- Test run:' line")
         if problems:
             say("FAIL", 6, "report", "; ".join(problems))
         else:
-            say("PASS", 6, "report", "not a draft, no BLOCKED:/HOLD: line, no open question, no running check")
+            say("PASS", 6, "report", "not a draft, no BLOCKED:/HOLD: line, no open question")
         for ln in [ln.strip() for ln in report.splitlines() if re.search(r"\bpending\b", ln, re.I)][:3]:
             say("WARN", 6, "report", f"says pending, check it is settled: {ln[:140]}")
 

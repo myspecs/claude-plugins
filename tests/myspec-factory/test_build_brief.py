@@ -130,6 +130,38 @@ class BuildBriefTest(unittest.TestCase):
         self.assertIn("<!-- missing: Q3 -->", out)
         self.assertIn("Q9", err)
 
+    def proposal(self, solution):
+        with open(os.path.join(self.tmp.name, "proposal.md"), "w", encoding="utf-8") as f:
+            f.write("# Change Proposal: Demo\n\n## Why\nBecause.\n\n## Technical Solution\n\nIntro.\n\n" + solution
+                    + "\n## Impact\n\n### Data at risk\nImpact text.\n")
+
+    def test_solution_excerpts_from_the_proposal(self):
+        self.proposal("### Library/Framework Changes\n\nNo library changes.\n\n### Core-flow changes\nFlow text, see R7.\n\n"
+                      "```mermaid\nflowchart TD\n```\n\n### Data Model / DB Schema Changes\nModel text.\n\n#### Fields\nField text.\n\n"
+                      "### API Breaking Changes\nNone. The version changes.\n\n### Session lifecycle\nLife text.\n")
+        out, err = self.build("1")
+        for text in ("## Solution excerpts (verbatim from proposal.md)\n\n### Core-flow changes", "flowchart TD", "Field text.",
+                     "None. The version changes.", "<!-- subsections of the Technical Solution not copied: Session lifecycle -->"):
+            self.assertIn(text, out)
+        for text in ("No library changes", "Impact text", "Life text", "Because."):
+            self.assertNotIn(text, out)
+        self.assertIn("Session lifecycle", err)
+        self.assertIn("not copied: R7", out)
+
+    def test_solution_excerpts_can_be_chosen_or_left_out(self):
+        self.proposal("### Core Flow Changes\nFlow text.\n\n### Session lifecycle\nLife text.\n")
+        out, err = self.build("1", "--solution", "session,nothing like it")
+        self.assertIn("Life text.", out)
+        self.assertNotIn("Flow text.", out)
+        self.assertIn("'nothing like it'", err)
+        self.assertNotIn("Solution", self.build("1", "--no-solution")[0])
+
+    def test_no_proposal_no_section_and_a_hand_written_solution_is_named(self):
+        self.assertNotIn("Solution excerpts", self.build("1")[0])
+        with open(os.path.join(self.tmp.name, "design.md"), "w") as f:
+            f.write("# Design\n")
+        self.assertIn("design.md: nothing is copied", self.build("1")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

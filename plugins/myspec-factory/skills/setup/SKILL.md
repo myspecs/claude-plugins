@@ -51,6 +51,8 @@ or, inside an already running session:
 
 Confirm with `/list-agents` (`/peers`): the listing should show this session's name on the first line and cloud sessions as rows labelled `cloud`. A `/rc active` indicator shows in the terminal while connected. Remote Control needs the terminal to stay open; the manager's own work keeps running locally.
 
+A later restart, for a plugin update, needs its own command while Remote Control is connected: the dispatch skill's `references/session-registry.md` § Restart the manager.
+
 If the repository or user settings set `isolatePeerMachines: true`, every message to a cloud session asks the user for approval first; say so.
 
 ## 1c. Manager: factory board tools

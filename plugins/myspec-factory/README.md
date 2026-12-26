@@ -202,7 +202,7 @@ Some tasks end only when a measured number is right: a win rate, a response time
 
 ### Updating the plugin during a run
 
-You can update the plugin while a run is open: update it, then restart the session. The manager notices the new version, reads its rules again, and tells you which habits changed. New options stay off until you choose them.
+You can update the plugin while a run is open: update it, then restart the session. `/restart` does not work while Remote Control is connected; ask the manager for the command to use instead (`/exit`, then `claude --resume <session id> --remote-control "<name>"`). The manager notices the new version, reads its rules again, and tells you which habits changed. New options stay off until you choose them.
 
 ### When you are away or change your mind
 
