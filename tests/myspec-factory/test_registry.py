@@ -274,6 +274,13 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(options("--tick", "0"), ["--ci-ignored", spec])
         self.run_cmd("set", "--assignment", "a1-1", "status=pr-open")   # nobody works: no tick
         self.assertEqual(options("--branches"), ["--ci-ignored", "--branches", spec])
+        data = self.data()
+        del data["team"][0]["assignments"][0]["assigned_at"]
+        with open(self.file, "w") as f:
+            json.dump(data, f)
+        r = self.run_cmd("watch-command", ok=False)
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("a1-1", r.stderr)
 
     def test_stream_urls_are_refused(self):
         self.add("a1")

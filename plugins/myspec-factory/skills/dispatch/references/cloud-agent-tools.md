@@ -37,7 +37,7 @@ A tool that does not come back is not available in this session: use the "Withou
 | The session shows another title than `<name> (a<k>)` | `set_session_title` | `/rename` (the dispatch skill §3a step 4) |
 | An assignment failed, and you are about to replace the agent one rung up | `get_session` (which model really ran) | Skip the check |
 | An agent was replaced or retired, and nothing of it is open | `archive_session`, with the user's agreement | Leave the session idle; it costs nothing |
-| A checker's result is used: its pull request merged, or its gate passed | `archive_session` (§ Close a finished session, Checkers) | List it in `.specs/check-sessions.md`; a finished checker archives the list (same section) |
+| A checker is finished (five checks, or it can no longer be used) | `archive_session` (§ Close a finished session, Checkers) | The active checker archives it (same section) |
 | `claude --cloud` cannot run in this session, but cloud agents are allowed | `create_session` | Local agents (the dispatch skill §3) |
 | An agent must learn a fact, or get an answer that is not a decision | `send_message` | `claude -p … --cloud` |
 | You need an answer from an agent | `send_message`; the reply comes back as a turn, or `list_events` shows it | `claude -p … --cloud`, then `list_events` |
@@ -125,23 +125,22 @@ Never archive an idle agent that still has a queue, or a session that is neither
 
 ### Checkers
 
-A checker (`Check PR #<n>`, `Check main <sha8>`; the integrate skill's `references/independent-check.md`) has no use after its result, and each one stays in the user's session list. Archive it without asking: choosing `ci: ignored`, or the yes to a checker with `ci: required`, covers it. The user can withdraw that at any time. All of this must hold:
+A checker (`Check <repository> (c<k>)`; `Check PR #<n>` or `Check main <sha8>` from older versions) is used again for later checks (the integrate skill's `references/independent-check.md` § Which checker). Archive it once it is `finished` there, without asking: choosing `ci: ignored`, or the yes to a checker with `ci: required`, covers it. The user can withdraw that at any time. All of this must hold:
 
 - you started it in this repository, and its id is in the registry's assignment note or the run log;
-- it ended its turn, and its result is on the pull request, or in the run log for a check of the default branch;
-- its pull request is merged or closed. When its check also counts for a milestone gate, that gate has passed.
+- it ended its turn, and every result it gave is on its pull request, or in the run log for a check of the default branch;
+- the pull requests it checked are merged or closed, or a newer check covers them. When its check also counts for a milestone gate, that gate has passed.
 
-This includes a checker that failed or was superseded by a newer head. Do it as part of recording the merge or the gate, never as a wake-up of its own, and never touch an agent's session this way.
+Do it as part of recording a merge or a gate, never as a wake-up of its own, and never touch an agent's session this way.
 
-Without `archive_session` (a manager in a normal terminal has none, and the `claude` command has no archive option), let a cloud session do it; it has the tool. (Tried 2026-12-26: a finished checker archived the others with it.)
+Without `archive_session` (a manager in a normal terminal has none, also with `/remote-control` on, and the `claude` command has no archive option), let a cloud session do it; it has the tool. (Tried 2026-12-26: a check session archived 20 others with it.)
 
-1. Add the line `- Check PR #<n>: <session_id>` to `.specs/check-sessions.md` in the clone, once per checker, when it meets the conditions above.
-2. When a milestone gate passed, when the bundle closes, or when five lines wait: send the job below through the doorbell (`claude -p "$(cat <file>)" --cloud <session_id> </dev/null`) to the newest checker on the list, never to an agent. That one stays open; keep its line, so that a newer checker archives it in the next round. Before you send it, compare the ids with the registry: none may be an agent's.
-3. At the next wake-up you have anyway, read the end of its session (`list_events`, a small `limit`), remove the lines it reports as archived, and log the result. Do not wait for it.
-4. It refuses, fails, or has no such tool: try nothing else. Give the user the number of waiting sessions and that file in the milestone summary and at closing, so they can archive them on claude.ai/code.
+1. When a `finished` line meets the conditions above and an active checker is idle, send the job below through the doorbell (`claude -p "$(cat <file>)" --cloud <session_id> </dev/null`) to that active checker, never to an agent. No active one: wait for the next one. It does not count as a check. Before you send it, compare the ids with the registry: none may be an agent's.
+2. At the next wake-up you have anyway, read the end of its session (`list_events`, a small `limit`), remove the lines it reports as archived from `.specs/check-sessions.md`, and log the result. Do not wait for it, except before you send that checker another check.
+3. It refuses, fails, or has no such tool: try nothing else. Give the user the number of finished sessions and that file in the milestone summary and at closing, so they can archive them on claude.ai/code.
 
 ```markdown
-Software Factory Manager: archive these finished check sessions. Your own check is done; this is a separate small job, and the owner agreed to it when they chose the run rules.
+Software Factory Manager: archive these finished check sessions. Your last check is done; this is a separate small job, and the owner agreed to it when they chose the run rules.
 
 Rules: archive only, never delete. Touch no session that is not in this list, and not this one. Change nothing in the repository or on GitHub. A call is refused, asks for approval or fails: stop and report it, and do not try another way.
 
@@ -149,7 +148,7 @@ Rules: archive only, never delete. Touch no session that is not in this list, an
 2. Archive the first one with `mcp__claude-code-remote__archive_session`, and read it again to confirm. Only if that worked, archive the others.
 3. End with one line per session: title, id, archived / skipped (why) / failed (the exact message).
 
-<the lines of .specs/check-sessions.md, without the receiving session's own>
+- <session title>: <session_id>   (one line for each finished checker, never the receiving session)
 ```
 
 A manager session that has the tool archives the listed ones itself, after the same checks, and removes their lines.

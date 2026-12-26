@@ -793,6 +793,9 @@ def cmd_watch_command(a):
     for i, _, s in all_assignments(data):
         if s.get("status") not in OPEN_STATUSES:
             continue
+        if not s.get("assigned_at"):
+            die(f"assignment {s.get('id')} has no assigned_at, so its pull request cannot be told from an older one; "
+                "nothing printed")
         working = working or s["status"] in ("running", "pushed")
         # The title prefix is the pull request title up to the colon: "task 30, 31". A colon in it is refused
         # by pr-watch.sh, and one refused assignment ends the whole watch.

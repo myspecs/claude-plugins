@@ -271,7 +271,7 @@ Schedule a factory shift every night at 2am.
 | `MYSPEC_API_TOKEN` | `env` in the managed repository's gitignored `.claude/settings.local.json` | MySpec access for local agents. A separate token keeps agents off the manager's browser sign-in, which two servers cannot share |
 | `.specs/<bundle>/factory-sessions.json` | Local, gitignored | Record of the team: each agent's session, model, queue and assignments (tasks, branch, pull request, status), and the factory board's link |
 | `.specs/<bundle>/factory-run.md` | Local, gitignored | Run log and task board cache |
-| `.specs/check-sessions.md` | Local, gitignored | Finished check sessions that wait to be archived |
+| `.specs/check-sessions.md` | Local, gitignored | The check sessions: how often each was used, and which ones are finished and wait to be archived |
 
 Add `.specs/` to the repository's `.gitignore`.
 
@@ -294,7 +294,7 @@ Add `.specs/` to the repository's `.gitignore`.
 | Two sets of MySpec tools in an agent | The repository enables `myspec-mcp` and also declares `myspec` in a root `.mcp.json`. Keep the plugin entry and remove the `.mcp.json` server. |
 | Auto-fix is not offered on an agent's pull request | Install the [Claude GitHub App](https://github.com/apps/claude) on the repository. Without it, agents only react to checks and reviews when the manager forwards them. |
 | The manager or an agent keeps reporting GitHub checks that cannot run in your project | Tell the manager to set `ci: ignored` for this run. |
-| Many `Check PR #…` sessions stay in your session list | A manager in a normal terminal cannot archive cloud sessions itself, so it asks a finished check session to archive the others at the end of a milestone. The newest one stays open. When that did not work, archive the ones listed in `.specs/check-sessions.md` on claude.ai/code; their results stay on the pull requests. |
+| Many `Check …` sessions stay in your session list | The manager uses one or two check sessions again and again. It cannot archive cloud sessions from a normal terminal, so it asks the active check session to archive the finished ones. When that did not work, archive the ones marked `finished` in `.specs/check-sessions.md` on claude.ai/code; their results stay on the pull requests. |
 | A green pull request never gets a bot review | No review was requested. Run `gh pr edit <n> --add-reviewer <bot>`. |
 | The manager created a second board | The link was not committed. Commit the `<!-- myspec-factory:start -->` block in `CLAUDE.md` that the manager wrote, and delete the extra board (ask the manager, or use `/artifacts`). |
 | No factory board link, or agents report `- Board: unavailable` | The board needs Claude Code signed in to claude.ai (not an API key) in the manager and the agents. Without it the run continues; agents report through pull requests only. |
@@ -327,7 +327,7 @@ Only if you allow it. With `ask-each` it asks before every merge. With `merge-on
 Yes. The manager first compares the open tasks with the code and offers to update the spec where the work is already done. For a brownfield change proposal without `tasks.md`, the manager writes the task list and asks you to approve it before uploading.
 
 **Does it work without CI or a reviewer?**
-Yes. Say so when the manager asks for the run rules. It then reviews the pull requests itself, and for changes that can break behaviour it starts a second, short cloud session (`Check PR #<n>`) that runs the full check. Both the agent and that session run the check at the same time, so an agent's pull request is a draft until its own check has passed. Finished check sessions are archived, not deleted.
+Yes. Say so when the manager asks for the run rules. It then reviews the pull requests itself, and for changes that can break behaviour it has a second cloud session (`Check <repository> (c1)`) run the full check. It uses the same check session again for the next pull requests, and starts a new one after five checks or when it needs two at once. Both the agent and that session run the check at the same time, so an agent's pull request is a draft until its own check has passed. Finished check sessions are archived, not deleted.
 
 **What does a run cost?**
 Each agent is a normal Claude Code session on your account and shares its rate limit. You choose the team size; the manager shows each agent's share of the work before it starts them and never runs more agents than you allowed.
