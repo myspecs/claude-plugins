@@ -36,6 +36,7 @@ A tool that does not come back is not available in this session: use the "Withou
 | The session shows another title than `<name> (a<k>)` | `set_session_title` | `/rename` (the dispatch skill §3a step 4) |
 | An assignment failed, and you are about to replace the agent one rung up | `get_session` (which model really ran) | Skip the check |
 | An agent was replaced or retired, and nothing of it is open | `archive_session`, with the user's agreement | Leave the session idle; it costs nothing |
+| A checker's result is used: its pull request merged, or its gate passed | `archive_session` (§ Close a finished session, Checkers) | List it in `.specs/check-sessions.md` for the user |
 | `claude --cloud` cannot run in this session, but cloud agents are allowed | `create_session` | Local agents (the dispatch skill §3) |
 | An agent must learn a fact, or get an answer that is not a decision | `send_message` | `claude -p … --cloud` |
 | You need an answer from an agent | `send_message`; the reply comes back as a turn, or `list_events` shows it | `claude -p … --cloud`, then `list_events` |
@@ -119,7 +120,19 @@ Archiving makes the session read-only and releases its container; what was not p
 - its Factory report and contract notes are recorded;
 - the user agreed: add it to the milestone gate's question or the closing question, naming the agents. No autonomy level covers it.
 
-Never archive an idle agent that still has a queue, or a session outside the registry. `unarchive_session` reopens one archived too early, in a fresh container.
+Never archive an idle agent that still has a queue, or a session that is neither in the registry nor one of this run's checkers. `unarchive_session` reopens one archived too early, in a fresh container.
+
+### Checkers
+
+A checker (`Check PR #<n>`, `Check main <sha8>`; the integrate skill's `references/independent-check.md`) has no use after its result, and each one stays in the user's session list. Archive it without asking: choosing `ci: ignored`, or the yes to a checker with `ci: required`, covers it. The user can withdraw that at any time. All of this must hold:
+
+- you started it in this repository, and its id is in the registry's assignment note or the run log;
+- it ended its turn, and its result is on the pull request, or in the run log for a check of the default branch;
+- its pull request is merged or closed. When its check also counts for a milestone gate, that gate has passed.
+
+This includes a checker that failed or was superseded by a newer head. Do it as part of recording the merge or the gate, never as a wake-up of its own, and never touch an agent's session this way.
+
+Without `archive_session` (a manager in a normal terminal has none, and the `claude` command has no archive option), do not look for another way in. Add the line `- Check PR #<n>: <session_id>` to `.specs/check-sessions.md` in the clone, once per checker, and give the user the number of waiting sessions and that file in the milestone summary and at closing, so they can archive them on claude.ai/code. A session that has the tool archives the listed ones after the same checks and removes their lines.
 
 ## Start an agent without the CLI: `create_session`
 

@@ -12,7 +12,7 @@ Every agent session the manager starts, and every assignment it gives one, is re
 {
   "project_id": "<uuid>",
   "bundle": "<bundle>",
-  "plugin_version": "2.2.1",
+  "plugin_version": "2.2.2",
   "team": [
     {
       "agent": "a1",
@@ -232,6 +232,7 @@ python3 <plugin root>/skills/dispatch/scripts/registry.py --file .specs/<bundle>
 | `stream-seq N` | Record `stream.last_seq` |
 | `policy key=value…` | Set run policy keys |
 | `plugin [--read]` | Say whether the plugin changed since this run read its rules (exit 3: it did); `--read` records that they were read (§ Read the rules again) |
+| `watch-command [--tick M] [--branches] [--fresh]` | Print the `team-watch.sh` command for the team's Monitor, from the run rules and every open assignment (§4 step 4 of the dispatch skill). Ticks every 10 minutes while the run has a board and an assignment is `running` or `pushed`; `--tick 0` for none. Exit 1 when nothing is open. Writes nothing |
 | `contract <key> "text"` | Add or replace a `contract_notes` entry |
 | `log --run-log <path> "text"` | Append one line to the run log |
 

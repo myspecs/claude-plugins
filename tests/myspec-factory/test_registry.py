@@ -5,6 +5,7 @@ Python 3 standard library only, like the script.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -240,6 +241,40 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(new["assignments"][0]["verified_sha"], "def")
 
     # guards
+    def test_watch_command_lists_every_open_assignment(self):
+        self.assertEqual(self.run_cmd("watch-command", ok=False).returncode, 1)
+        self.add("a1")
+        self.add("a2")
+        for agent, tasks in (("a1", "1"), ("a2", "30, 31"), ("a1", "4")):
+            self.run_cmd("assign", "--agent", agent, "--tasks", tasks, "--title", "t", "--branch", "b",
+                         "--assigned-at", "2026-11-06T10:00:00Z")
+        self.run_cmd("set", "--assignment", "a1-1", "status=merged")
+        self.run_cmd("policy", "ci=required", "reviewer=some-bot")
+        args = shlex.split(self.run_cmd("watch-command").stdout)
+        self.assertTrue(os.access(args[0], os.X_OK), args[0])
+        root = os.path.realpath(self.tmp.name)
+        self.assertEqual([os.path.realpath(args[1]), args[2], os.path.realpath(args[3])],
+                         [root, "--registry", os.path.realpath(self.file)])
+        self.assertEqual(args[4:], ["--reviewer", "some-bot", "--rerequest",
+                                    "Ada a1-2|task 4|2026-11-06T10:00:00Z",
+                                    "Linus a2-1|task 30, 31|2026-11-06T10:00:00Z"])
+
+    def test_watch_command_follows_the_run_rules(self):
+        self.add("a1")
+        self.run_cmd("assign", "--agent", "a1", "--tasks", "1", "--title", "t", "--branch", "b",
+                     "--assigned-at", "2026-11-06T10:00:00Z")
+        self.run_cmd("policy", "ci=ignored", "reviewer=manager")
+        spec = "Ada a1-1|task 1|2026-11-06T10:00:00Z"
+
+        def options(*extra):
+            return shlex.split(self.run_cmd("watch-command", *extra).stdout)[4:]
+        self.assertEqual(options(), ["--ci-ignored", spec])
+        self.run_cmd("artifact", "--url", "https://claude.ai/artifacts/x", "--published-at", "2026-11-06T10:00:00Z")
+        self.assertEqual(options("--fresh"), ["--ci-ignored", "--tick", "10", "--fresh", spec])
+        self.assertEqual(options("--tick", "0"), ["--ci-ignored", spec])
+        self.run_cmd("set", "--assignment", "a1-1", "status=pr-open")   # nobody works: no tick
+        self.assertEqual(options("--branches"), ["--ci-ignored", "--branches", spec])
+
     def test_stream_urls_are_refused(self):
         self.add("a1")
         r = self.run_cmd("agent", "--agent", "a1", "url=wss://x/realtime/v1/stream/abc", ok=False)
