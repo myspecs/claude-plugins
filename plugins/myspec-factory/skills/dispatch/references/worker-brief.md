@@ -1,6 +1,6 @@
 # Agent brief and assignment message
 
-Fill every placeholder. An agent sees nothing but these texts, the repository, and its tools. Two templates:
+An agent sees nothing but these texts, the repository, and its tools. `scripts/build-message.py` fills them (the dispatch skill's §1): never copy or fill a template by hand, and never write a generator of your own, because a copy keeps the old text after a plugin update. Two templates:
 
 - **Agent brief**: sent once, when the agent's session starts. The standing rules for the whole run, then its first assignment.
 - **Assignment message**: each later group of tasks, sent as the doorbell when the agent is free (the dispatch skill's §5).
@@ -62,7 +62,7 @@ For every assignment:
 5. Stacking and z-index, visibility, layout and colours are invisible to a DOM-less test runner. For such a change, check it in a real browser (Playwright or headless Chromium against the running app or a faithful harness), or say plainly in the pull request body that it was not verified visually. Never claim it works otherwise.
 6. One commit per task, in the order given: "feat: task <N> <title> (FR-00X, NFR-00Y)" (or `test:` / `chore:` / `docs:` as fits).
 7. Push the branch. If `gh` is authenticated (`gh auth status`), open a pull request against <default branch> with the title the assignment gives, whose body ends with the report below. If `gh` is not available but GitHub MCP tools are (for example `create_pull_request`), open it with them. With neither, end your final message with the pushed branch name and the same report; the manager opens the pull request.
-   When `CI:` above says ignored, open it before the full check, so that the separate check can run at the same time as yours: once everything else in this list is done and pushed, open it as a draft (`gh pr create --draft`) whose report says `- Test run: running since <UTC time>`, then run the full check in the same turn. It passes: put the result on that line and mark the pull request ready (`gh pr ready <n>`, or `update_pull_request` with `draft: false`). It fails: fix, push once, run it again, and mark it ready only when it passed. Never mark it ready before. Not for a pull request that stays a draft anyway (`## Release hold`, `BLOCKED:`): run the full check first there.
+   When `CI:` above says ignored, open it before the full check, so that the separate check can run at the same time as yours: once everything else in this list is done and pushed, open it as a draft (`gh pr create --draft`) whose report says `- Test run: running since <UTC time>`, then run the full check in the same turn. It passes: put the result on that line and mark the pull request ready (`gh pr ready <n>`, or `update_pull_request` with `draft: false`). It fails: fix, push once, run it again, and mark it ready only when it passed. Never mark it ready before. The Software Factory Manager may mark it ready and merge it earlier, when a separate check of the same commit passed: then stop your own check of it, push nothing more to that branch, and go on with your next assignment. When your check has already found a failure, end your turn with that test and its output instead. Not for a pull request that stays a draft anyway (`## Release hold`, `BLOCKED:`): run the full check first there.
 8. Request the review at once (after step 7 marked the pull request ready): `gh pr edit <n> --add-reviewer <reviewer>`. Then confirm `gh pr view <n> --json reviewRequests` lists it. A review bot does not start until it is requested, so a pull request without a request waits forever with every check green.
 
 ## Factory report (paste at the end of the PR body)
@@ -74,7 +74,7 @@ For every assignment:
 - Task <N> …: <one line for each decision task or blocked task>
 - Requirements: FR-00X, NFR-00Y
 - Tests added: <files>
-- Test run: <command> -> exit <code>, <pass/fail counts> (or: running since <UTC time>, on a draft whose full check still runs)
+- Test run: <command> -> exit <code>, <pass/fail counts> (the real exit code of the whole run, first on the line, also when a failed test passed alone afterwards; or: running since <UTC time>, on a draft whose full check still runs)
 - Revert checks: <per test: what was broken, which test failed>
 - Small fixes: none | <commit, file, the defect, the test that proves it>
 - Constitution check: pass / failed (<violations>)
@@ -86,7 +86,7 @@ For every assignment:
 
 ## Self-check before the PR
 Go through each item below for every new or changed test before you open the pull request, and fix any that applies. The manager's verifier checks the same list.
-<the numbered items of the verification checklist, except those marked verifier only, pasted verbatim by the manager>
+<the numbered items of the verification checklist, except those marked verifier only, filled in by the script>
 
 ## Where the Factory report goes (the pull request, copied to the board)
 The Factory report lives on the pull request, never on MySpec. Do not upload it with `upload_attachment` or any other MySpec tool, even when MySpec tools are in your tool list. Never publish it, or anything else, as a claude.ai artifact of your own: the repository has exactly one artifact, the factory board below, and only the Software Factory Manager publishes it.
@@ -130,6 +130,7 @@ If the board tools are missing, or a board call is refused, put `- Board: unavai
 ## Turn on Auto-fix as soon as the pull request exists
 Skip this section when `CI:` above says ignored and there is no reviewer. Enable Claude Code's Auto-fix on your own pull request so CI failures and reviewer comments wake this session even after it goes idle: load `mcp__claude-code-remote__subscribe_pr_activity` with ToolSearch and call it with `{owner, repo, pullNumber}`. Report `Auto-fix: on` only when the call succeeded and did not say that another session is watching; otherwise report `off` or `unavailable` with the reason, and fall back to the review round below. It needs the Claude GitHub App installed on the repository. Each event wakes you: act on failing checks and review comments, and end the turn without a message for an event that needs nothing, including a check the Software Factory Manager told you to ignore. When the pull request merges or closes, call `mcp__claude-code-remote__unsubscribe_pr_activity` for it. Auto-fix does not react to merge conflicts from an advancing base branch — rebase when asked.
 
+## Never merge
 **Never merge, and never arrange for a merge to happen without a person.** Do not run `gh pr merge` or `gh stack merge` in any form, do not pass `--auto`, do not switch on GitHub's auto-merge toggle, and do not add the pull request to a merge queue. Merging is the Software Factory Manager's decision or the repository owner's; each assignment's job ends at an approved, green pull request.
 
 ## Session tools
@@ -159,7 +160,7 @@ After the pull request exists, watch it until it is approved. After every push, 
 
 ## Assignment message
 
-The first assignment goes at the end of the agent brief under `## Assignment a<k>-1: <summary>`; every later one is sent alone, as the doorbell (`claude -p "$(cat <file>)" --cloud <session_id>`). Build the verbatim sections with `build-brief.py --no-constitution`.
+The first assignment goes at the end of the agent brief under `## Assignment a<k>-1: <summary>`; every later one is sent alone, as the doorbell (`claude -p "$(cat <file>)" --cloud <session_id>`). `build-message.py agent` and `build-message.py assignment` build them, and `message-ready.py` checks the file again right before it is sent (the dispatch skill's §4 and §5).
 
 ```markdown
 Software Factory Manager: assignment a<k>-<n> for <name>: task <N1>, <N2>, …: <summary>
@@ -172,7 +173,7 @@ This is your next assignment, <name>. Your standing rules from the agent brief s
 - Blocked rule: <per task, as the manager decided: "a stuck task blocks the tasks after it that depend on it: commit the tasks before it, then report BLOCKED: naming that task" or "only itself: commit the other tasks and report BLOCKED: naming that task">
 - Extra commands for this assignment: <setup, test or lint commands of a project the agent brief did not list, or none>
 
-<!-- build-brief.py emits these three sections; keep its headings, even for one task. -->
+<!-- build-brief.py emits these sections, for a brownfield bundle the solution excerpts too; keep its headings, even for one task. -->
 ## Tasks (in order)
 ### Task <N1>: <title>  (milestone <M>: <name>)
 <task block verbatim, including implementation details, Acceptance Criteria, _Dependencies_, _Requirements_, _Complexity_>
@@ -202,7 +203,7 @@ When the pull request exists, is marked ready (a held or blocked one stays a dra
 
 ## Sections an assignment adds when they apply
 
-Place these after `## What already shipped`, in this order:
+You write the first two in the `--part` file (the script adds the fixed lines of `## Target`); `--stacked` and `--hold` add the last two:
 
 ```markdown
 ## Stop and report
@@ -225,7 +226,7 @@ For this assignment, your branch starts from `<parent branch>` (PR #<p>, head `<
 When `<parent branch>` gets new commits (a review round on PR #<p>), rebase on it: `git fetch origin <parent branch> && git rebase origin/<parent branch>`, run the tests, and push with `git push --force-with-lease`; then do the same for any of your branches stacked on this one, bottom first. Force-pushing your own stacked branches after such a rebase is allowed.
 
 When the Software Factory Manager tells you PR #<p> merged without this one (GitHub then retargets your pull request to <default branch>, but your branch still carries PR #<p>'s original commits), using the parent head sha that message gives:
-1. If `git merge-base --is-ancestor <parent head sha> HEAD` fails, first `git fetch origin pull/<p>/head && git rebase FETCH_HEAD`. Then `git fetch origin <default branch> && git rebase --onto origin/<default branch> <parent head sha>`
+1. If `git merge-base --is-ancestor <the sha from that message> HEAD` fails, first `git fetch origin pull/<p>/head && git rebase FETCH_HEAD`. Then `git fetch origin <default branch> && git rebase --onto origin/<default branch> <the sha from that message>`
 2. Check that `git log --oneline origin/<default branch>..HEAD` lists only your commits and `git diff origin/<default branch>...HEAD` only your files.
 3. Push once with `git push --force-with-lease`.
 4. Confirm the base is <default branch> (`gh pr edit <n> --base <default branch>` if not), get CI green, re-request review, and update the Factory report.
@@ -265,4 +266,4 @@ When `tasks.md` names a pull-request split for the group (for example "PR 2"), a
 
 The agent's name and session title (`<name> (a<k>)`) come from the dispatch skill's §3a, which also sets the title with `--name` when the session starts; the brief's first line (`factory <bundle> agent <name> (a<k>)`) only helps when the cloud makes up its own title anyway. Record the title the session actually shows.
 
-Every brief states where answers go: the factory board (when the run has one), the pull request body, a review reply, or a `BLOCKED:` line, plus the direct line when there is one — never just "tell the manager". Fill `Reviewer:`, `CI:` and `Small fixes:` from the run `policy` (`reviewer`, `ci`, `small_fixes`) and keep only the wording that applies; never send a brief that asks for a review or a green check the project cannot give. Fill `Direct line:` with the manager's own session id, or `none` (`cloud-agent-tools.md` § Talk to an agent directly). Fill the `## Factory board` placeholders from the registry (`artifact.url`, `artifact.run_key`, the agent's `worker_id` and `worker_key`), or drop the section when the run has no board; the protocol behind it is the `board` skill. A cloud session ignores the branch name asked for and pushes its own `claude/`-prefixed branch; that is expected, which is why the pull-request title carries the task numbers. Keep the agent brief under about 400 lines and each assignment message under about 250. Excerpt the solution and requirements; do not paste whole documents. Never include credentials.
+Every brief states where answers go: the factory board (when the run has one), the pull request body, a review reply, or a `BLOCKED:` line, plus the direct line when there is one — never just "tell the manager". The script fills `Reviewer:`, `CI:` and `Small fixes:` from the run `policy` and keeps only the wording that applies, so a brief never asks for a review or a green check the project cannot give. `Direct line:` is the manager's own session id (`--direct-line`), or `none` (`cloud-agent-tools.md` § Talk to an agent directly). The `## Factory board` section is filled from the registry and `--worker-key`, or left out when the run has no board; the protocol behind it is the `board` skill. A cloud session ignores the branch name asked for and pushes its own `claude/`-prefixed branch; that is expected, which is why the pull-request title carries the task numbers. Keep the agent brief under about 400 lines and each assignment message under about 250. Excerpt the solution and requirements; do not paste whole documents. Never include credentials.

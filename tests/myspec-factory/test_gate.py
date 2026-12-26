@@ -124,6 +124,38 @@ class GateTest(unittest.TestCase):
         self.assertIn("gate: FAIL (items 6)", self.gate(*args, report="- Test run: running since 02:10Z")[1])
         self.assertEqual(self.gate(*args, report="- Test run: npm run check -> exit 0, 750 passed (running 3 workers)")[0], 0)
 
+    def test_the_first_exit_code_of_the_own_check_counts(self):
+        args = ("--reviewer", "manager", "--ci", "ignored", "--verified-sha", self.head, "--check-sha", self.head)
+        red = "- Test run: `npm run check` on abc -> **exit 1**, one test timed out; alone it passed: npx playwright -> exit 0"
+        code, out = self.gate(*args, report=red)
+        self.assertEqual(code, 1)
+        self.assertIn("gate: FAIL (items 6)", out)
+        self.assertIn("ended with exit 1", out)
+        code, out = self.gate(*args, "--own-check", "exit 1: a.spec.ts hit its limit; the separate check passed", report=red)
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARN 6 own check: the agent's own full check ended with exit 1; accepted: exit 1: a.spec.ts", out)
+        for clean in ("- Test run: `npm run check` -> exit 0. 5 passed", "- **Test run:** x → exit code `0`"):
+            code, out = self.gate(*args, report=clean)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("own check", out)
+        for red in ("npm run check -> exit code: 1; retry -> exit 0", "x -> failed, exit 1; retry -> exit 0",
+                    "x (exit 1); alone -> exit 0", "x exited with code 2, then -> exit 0"):
+            self.assertIn("gate: FAIL (items 6)", self.gate(*args, report="- Test run: " + red)[1], red)
+        code, out = self.gate(*args, report="- Test run: x -> exit 0; the optional benchmark: exit 3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("also names an exit code that is not 0", out)
+        self.assertIn("has no '-> exit <code>'", self.gate(*args, report="- Test run: all good")[1])
+
+    def test_a_running_own_check_needs_a_reason_and_a_separate_check(self):
+        args = ("--reviewer", "manager", "--ci", "ignored", "--verified-sha", self.head)
+        running = "- Test run: running since 02:10Z"
+        code, out = self.gate(*args, "--check-sha", self.head, "--own-check", "still running", report=running)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.gate(*args, "--own-check", "still running", report=running)[0], 2)
+        self.assertEqual(self.gate(*args, "--check-sha", self.head, "--own-check", " ", report=running)[0], 2)
+        self.assertIn("FAIL (items 6)", self.gate(*args, "--check-sha", self.head, "--own-check", "x",
+                                                  report=running + "\n- Open question: y")[1])
+
     def test_check_sha_without_ignored_ci_is_refused(self):
         self.assertEqual(self.gate("--reviewer", "bot", "--check-sha", self.head)[0], 2)
 

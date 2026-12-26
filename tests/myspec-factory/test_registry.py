@@ -278,7 +278,7 @@ class RegistryTest(unittest.TestCase):
         self.add("a1")
         self.run_cmd("assign", "--agent", "a1", "--tasks", "1,2", "--title", "t", "--branch", "b")
         self.run_cmd("set", "--assignment", "2", "pr=7")
-        self.run_cmd("set", "--assignment", "pr:7", "verified_sha=abc")
+        self.run_cmd("set", "--assignment", "pr:7", "verified_sha=abc", "verified_by=subagent:sonnet")
         self.run_cmd("assign", "--agent", "Ada", "--tasks", "2", "--title", "t", "--branch", "b2")
         # Task 2 is now carried by two live assignments: refuse rather than guess.
         self.assertEqual(self.run_cmd("set", "--assignment", "2", "status=merged", ok=False).returncode, 1)
@@ -288,6 +288,19 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual((asg[0]["pr"], asg[0]["verified_sha"]), (7, "abc"))
         self.assertEqual((asg[1]["status"], asg[1]["notes"].endswith("x")), ("pr-open", True))
 
+    def test_a_review_names_who_read_the_diff(self):
+        self.add("a1")
+        self.run_cmd("assign", "--agent", "a1", "--tasks", "1", "--title", "t", "--branch", "b")
+        own = self.data()["team"][0]["session_id"]
+        for bad in ((), ("verified_by=manager",), ("verified_by=subagent:fork",), ("verified_by=same-diff",),
+                    ("verified_by=null",), (f"verified_by=cloud:{own}",)):
+            r = self.run_cmd("set", "--assignment", "a1-1", "verified_sha=abc", *bad, ok=False)
+            self.assertEqual(r.returncode, 2, bad)
+        self.assertIsNone(self.data()["team"][0]["assignments"][0]["verified_sha"])
+        self.run_cmd("set", "--assignment", "a1-1", "verified_sha=abc", "verified_by=subagent:opus")
+        self.run_cmd("set", "--assignment", "a1-1", "verified_sha=def", "verified_by=same-diff")
+        self.run_cmd("set", "--assignment", "a1-1", "verified_sha=null")
+
     def test_pr_selector_prefers_the_live_assignment(self):
         self.add("a1")
         self.run_cmd("assign", "--agent", "a1", "--tasks", "1", "--title", "t", "--branch", "b")
@@ -295,7 +308,7 @@ class RegistryTest(unittest.TestCase):
         self.add("a1", "--replace")
         self.run_cmd("assign", "--agent", "a1", "--tasks", "1", "--title", "t", "--branch", "b")
         self.run_cmd("set", "--assignment", "a1-2", "pr=10")
-        self.run_cmd("set", "--assignment", "pr:10", "verified_sha=def")
+        self.run_cmd("set", "--assignment", "pr:10", "verified_sha=def", "verified_by=cloud:session_9x")
         old, new = self.data()["team"]
         self.assertIsNone(old["assignments"][0]["verified_sha"])
         self.assertEqual(new["assignments"][0]["verified_sha"], "def")

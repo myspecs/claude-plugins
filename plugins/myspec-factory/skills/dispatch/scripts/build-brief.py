@@ -8,6 +8,7 @@ Usage:
   build-brief.py --bundle-dir .specs/<bundle> --tasks 45,46,47
                  [--requirements AR-WEB-27,CR-WEB-4,"Rival Captain:AR-001"] [--clarifications Q24,R19]
                  [--capabilities "RIV=Rival Captain,CNT=Rival Content"]
+                 [--solution "Core Flow,Data Model" | --no-solution]
                  [--greenfield | --no-constitution] [--out brief-part.md]
 
 Sections, in order:
@@ -29,6 +30,12 @@ Sections, in order:
                                  "- **R19 — title** ..." list notes with what belongs to them (sub-bullets,
                                  a table right after), for --clarifications and every id in the task text.
                                  A list id is one to three capitals and a number; "R1 to R7" means all seven
+  ## Solution excerpts (verbatim from proposal.md)
+                                 brownfield only: the library, core flow, data model and API breaking change
+                                 subsections of the proposal's "## Technical Solution", without the ones that
+                                 only say "None". --solution names other subsections (part of the heading is
+                                 enough); --no-solution when the tasks need none of it. The subsections left
+                                 out are named. solution.md and design.md are never copied: add those by hand
   ## Constitution (binding)      only when constitution.md and solution.md exist (greenfield) or with
                                  --greenfield: the Technology, Architecture, Testing, Coding Standards
                                  and Security sections (headings matched case-insensitively, best effort);
@@ -47,6 +54,7 @@ import sys
 
 TASK_RE = re.compile(r"^- \[[ xX-]\] (\d+)\\?\.")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})")
 REQ_ID = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d+"
 REQ_HEADING_RE = re.compile(r"^(#{2,4})\s+(" + REQ_ID + r")\b")
 OPENSPEC_RE = re.compile(r"^(#{2,4})\s+Requirement:\s*(.+?)\s*$")
@@ -56,6 +64,8 @@ NOTE_ID_RE = re.compile(r"(?<![\w-])([A-Z]{1,3})(\d{1,3})(?![\w-]*\w)")
 NOTE_RANGE_RE = re.compile(r"(?<![\w-])([A-Z]{1,3})(\d{1,3})\s*(?:-|–|to|through)\s*\1?(\d{1,3})(?!\w)")
 NOTE_ROW_RE = re.compile(r"^\|\s*\**([A-Z]{1,3}\d{1,3})\**\s*\|")
 NOTE_ITEM_RE = re.compile(r"^[-*]\s+\**([A-Z]{1,3}\d{1,3})\b(?!-)")
+SOLUTION_RE = re.compile(r"librar|framework|core.?flow|data.?model|schema|database|breaking", re.I)
+EMPTY_SECTION_RE = re.compile(r"^(none|n/?a|no( [\w-]+){0,3} changes|not applicable|does not apply)\.?$", re.I)
 CONSTITUTION_SECTIONS = ("technology", "architecture", "testing", "coding standards", "security")
 
 
@@ -81,13 +91,33 @@ def dedupe(items):
     return out
 
 
+def code_lines(lines):
+    """Indexes of the lines inside fenced code blocks: a "# comment" there is no heading. A fence that is never
+    closed counts as text, so it cannot hide the rest of the file."""
+    out, start, fence = set(), None, ""
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if start is None:
+            m = FENCE_RE.match(s)
+            if m:
+                start, fence = i, m.group(1)
+        elif len(s) >= len(fence) and not s.strip(fence[0]):
+            out.update(range(start, i + 1))
+            start = None
+    return out
+
+
 def task_blocks(lines):
     """{task number: (milestone heading line or None, [block lines])}."""
     out = {}
     heading = None
+    code = code_lines(lines)
     i = 0
     while i < len(lines):
         line = lines[i]
+        if i in code:
+            i += 1
+            continue
         h = HEADING_RE.match(line)
         if h and len(h.group(1)) <= 3:
             heading = line
@@ -99,6 +129,10 @@ def task_blocks(lines):
         j = i + 1
         while j < len(lines):
             nxt = lines[j]
+            if j in code:
+                block.append(nxt)
+                j += 1
+                continue
             if TASK_RE.match(nxt) or HEADING_RE.match(nxt) or nxt.strip() == "---":
                 break
             if nxt.strip() == "":
@@ -121,8 +155,9 @@ def heading_sections(lines):
     """Yield (level, title, start, end) for every heading; end is exclusive and stops at the
     next heading of the same or a higher level."""
     heads = []
+    code = code_lines(lines)
     for idx, line in enumerate(lines):
-        h = HEADING_RE.match(line)
+        h = None if idx in code else HEADING_RE.match(line)
         if h:
             heads.append((idx, len(h.group(1)), h.group(2)))
     for n, (idx, level, title) in enumerate(heads):
@@ -277,6 +312,37 @@ def constitution_sections(path):
     return out
 
 
+def solution_sections(path, wanted):
+    """([lines] of each chosen subsection, [headings left out]) of the proposal's "## Technical Solution".
+    `wanted`: parts of headings, or [] for the standard ones. A section that only says "None" is no loss."""
+    lines = read_lines(path)
+    out, left, used, found, empty = [], [], set(), False, False
+    for level, title, start, end in heading_sections(lines):
+        if level != 2 or "technical solution" not in title.lower():
+            continue
+        found = True
+        for level2, title2, start2, end2 in heading_sections(lines[start:end]):
+            if level2 != 3:
+                continue
+            block = strip_block(lines[start + start2:start + end2])
+            if EMPTY_SECTION_RE.match(" ".join(x.strip() for x in block[1:] if x.strip())):
+                empty = True
+                continue
+            hits = [w for w in wanted if w.lower() in title2.lower()]
+            used.update(hits)
+            if hits or (not wanted and SOLUTION_RE.search(title2)):
+                out.append(block)
+            else:
+                left.append(title2)
+    for w in wanted:
+        if w not in used:
+            warn(f"--solution {w!r}: no such subsection with content under ## Technical Solution")
+    if not (out or left or empty):
+        warn("proposal.md: nothing is copied, " + ("its ## Technical Solution has no ### subsections" if found else
+             "it has no ## Technical Solution heading") + "; add the parts these tasks need by hand")
+    return out, left
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
@@ -285,6 +351,9 @@ def main():
     p.add_argument("--requirements", help="extra requirement ids, e.g. AR-WEB-27,CR-WEB-4")
     p.add_argument("--clarifications", help="extra decision ids, e.g. Q24,R19")
     p.add_argument("--capabilities", help='short names in requirement ids, e.g. "RIV=Rival Captain,CNT=Rival Content"')
+    p.add_argument("--solution", help='subsections of the proposal\'s Technical Solution to copy, e.g. "Core Flow,Data Model"')
+    p.add_argument("--no-solution", action="store_true",
+                   help="leave out the proposal's Technical Solution (tasks that need none of it)")
     p.add_argument("--greenfield", action="store_true",
                    help="require the constitution section (default: added when constitution.md and solution.md exist)")
     p.add_argument("--no-constitution", action="store_true",
@@ -292,6 +361,9 @@ def main():
     p.add_argument("--out", help="write here instead of stdout")
     a = p.parse_args()
 
+    if a.solution and a.no_solution:
+        warn("--solution and --no-solution exclude each other")
+        return 2
     bdir = a.bundle_dir
     tasks_path = os.path.join(bdir, "tasks.md")
     req_path = os.path.join(bdir, "requirements.md")
@@ -360,6 +432,17 @@ def main():
         out += [f"<!-- missing: {', '.join(missing_reqs)} -->", ""]
         warn(f"requirements not found: {', '.join(missing_reqs)}")
 
+    # The proposal's Technical Solution: read here, because its text cites decisions too.
+    prop_path = os.path.join(bdir, "proposal.md")
+    solution, left_out = [], []
+    if not a.no_solution:
+        if os.path.exists(prop_path):
+            solution, left_out = solution_sections(prop_path, split_ids(a.solution))
+        by_hand = [n for n in ("solution.md", "design.md") if os.path.exists(os.path.join(bdir, n))]
+        if by_hand:
+            warn(f"{' and '.join(by_hand)}: nothing is copied from it; add the parts these tasks need by hand")
+    solution_text = [l for block in solution for l in block]
+
     # Decisions: given ids, then every id in the task text. A letter counts as a decision id when the bundle
     # has a decision with it ("AC2" and "HTTP2" are none), and Q always does.
     req_lines = read_lines(req_path) if os.path.exists(req_path) else []
@@ -381,7 +464,7 @@ def main():
         for q in sorted((q for q in qs if q in items), key=note_key):
             out += items[q] + [""]
         copied_notes = [l for q in qs for l in items.get(q, [])] + [rows[q] for q in found]
-        left = [n for n in note_ids("\n".join(req_text + copied_notes)) if n not in qs and (n in rows or n in items)]
+        left = [n for n in note_ids("\n".join(req_text + copied_notes + solution_text)) if n not in qs and (n in rows or n in items)]
         if left:
             ids = ", ".join(sorted(left, key=note_key))
             out += [f"<!-- cited only by the texts above, not copied: {ids} -->", ""]
@@ -394,6 +477,17 @@ def main():
             out += [f"<!-- no row in requirements.md, cited in the task text above: {', '.join(text_only)} -->", ""]
             warn(f"decisions cited in the tasks without a requirements.md row: {', '.join(text_only)}")
     out += ["Each task's `- Clarification:` lines above are decisions too.", ""]
+
+    if solution or left_out:
+        out += ["## Solution excerpts (verbatim from proposal.md)", ""]
+        for block in solution:
+            out += block + [""]
+        if left_out:
+            names_left = "; ".join(left_out)
+            out += [f"<!-- subsections of the Technical Solution not copied: {names_left} -->", ""]
+            warn(f"subsections of the Technical Solution not copied: {names_left}; add the ones these tasks need with --solution")
+        if len(solution_text) > 120:
+            warn(f"the solution excerpts are {len(solution_text)} lines; name only the subsections these tasks need with --solution")
 
     const_path = os.path.join(bdir, "constitution.md")
     greenfield = os.path.exists(const_path) and os.path.exists(os.path.join(bdir, "solution.md"))

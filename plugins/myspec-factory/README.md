@@ -202,7 +202,7 @@ Some tasks end only when a measured number is right: a win rate, a response time
 
 ### Updating the plugin during a run
 
-You can update the plugin while a run is open: update it, then restart the session. The manager notices the new version, reads its rules again, and tells you which habits changed. New options stay off until you choose them.
+You can update the plugin while a run is open: update it, then restart the session. `/restart` does not work while Remote Control is connected; ask the manager for the command to use instead (`/exit`, then `claude --resume <session id> --remote-control "<name>"`). The manager notices the new version, reads its rules again, and tells you which habits changed. New options stay off until you choose them.
 
 ### When you are away or change your mind
 
@@ -261,7 +261,7 @@ Schedule a factory shift every night at 2am.
 | Remote Control (`claude --remote-control` or `/remote-control`) | The manager's session | Lets the manager list its cloud agents and see whether each is busy |
 | Run rules: where work may run, autonomy level, merge method, `minor_defaults`, team size | Asked once per run, stored under `policy` in `.specs/<bundle>/factory-sessions.json`; the answers are kept in `.specs/factory-policy.json` for the next run to confirm | Limits for the whole run; tell the manager to change one at any time |
 | `ci: ignored` | Run rule | For a project whose GitHub checks do not exist or cannot run. The manager stops looking at them; the project's full check, run in the cloud, is the proof instead |
-| `reviewer: manager` | Run rule | For a project without a review bot or reviewer. The manager's own verification is the review |
+| `reviewer: manager` | Run rule | For a project without a review bot or reviewer. The manager's own review, done by a subagent or a separate session, is the review |
 | `small_fixes: same-pr` | Run rule | Lets an agent fix a small defect in a file it is already changing, in its own commit with a test |
 | `follow_ups: small` | Run rule | Lets the manager add and assign small follow-up tasks without asking: tests, documentation and wording only, about 50 lines at most, never a rule or behaviour change, at most three per milestone. It lists each one in its report |
 | `run_mode: light` | Run rule | For one agent and up to about ten tasks: no factory board and no event feed; reports are on the pull request |
@@ -271,6 +271,7 @@ Schedule a factory shift every night at 2am.
 | `MYSPEC_API_TOKEN` | `env` in the managed repository's gitignored `.claude/settings.local.json` | MySpec access for local agents. A separate token keeps agents off the manager's browser sign-in, which two servers cannot share |
 | `.specs/<bundle>/factory-sessions.json` | Local, gitignored | Record of the team: each agent's session, model, queue and assignments (tasks, branch, pull request, status), and the factory board's link |
 | `.specs/<bundle>/factory-run.md` | Local, gitignored | Run log and task board cache |
+| `.specs/message-values.json` | Local, gitignored | What every message to an agent needs: setup, test, lint and full-check commands, and notes about the repository. Ask the manager to change them when the project changes |
 | `.specs/check-sessions.md` | Local, gitignored | The check sessions: how often each was used, and which ones are finished and wait to be archived |
 
 Add `.specs/` to the repository's `.gitignore`.
