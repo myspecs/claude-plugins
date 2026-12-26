@@ -91,6 +91,11 @@ class RegistryTest(unittest.TestCase):
                                b=[("session_1", "retired", done, {})])
         self.assertEqual(out, "")   # archived under one entry is archived
 
+    def test_an_ended_agent_of_this_run_is_named_and_a_working_one_is_not(self):
+        for status, lines in (("ended", 1), ("running", 0), ("idle", 0)):
+            out, err = self.finished(b=[("session_1", status, [("failed", None)], {})])
+            self.assertEqual((out, len(err.splitlines())), ("", lines), status)
+
     def test_work_that_never_merged_is_kept_for_a_check_by_hand(self):
         for jobs in ([("failed", None)], [("merged", 4), ("failed", None)], [("reassigned", 7)], [("someday", 8)]):
             out, err = self.finished(b=[("session_1", "replaced", jobs, {})])

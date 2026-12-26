@@ -847,7 +847,7 @@ def cmd_finished_sessions(a):
         for current, bundle, e in entries:
             where = f"{bundle} {e.get('agent')}"
             if e.get("status") not in ("replaced", "retired"):
-                working_here = working_here or current
+                working_here = working_here or (current and e.get("status") in ("running", "idle"))
                 reasons.append(f"{where} has status {e.get('status')}, never retired")
             for s in e.get("assignments") or []:
                 if s.get("pr"):
