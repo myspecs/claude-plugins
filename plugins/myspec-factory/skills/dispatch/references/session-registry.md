@@ -114,7 +114,7 @@ The run-start answers live under a top-level `policy` key; `dispatch` and `integ
   3. a milestone gate whose full suite does not exit 0, also not on one repeat;
   4. two consecutive failures across the team (`replacing-an-agent.md`);
   5. any other new task, or a bigger team;
-  6. deleting branches or anything else, archiving sessions, and releases or deploys outside the merge itself.
+  6. deleting branches or anything else, archiving a session `cloud-agent-tools.md` § Close a finished session does not cover, and releases or deploys outside the merge itself.
   One of these pauses only what depends on it; the rest of the plan goes on (the output style, An unanswered question is not an answer). A spec change still pauses new assignments, as at every level.
 - `cloud_dispatch` (`allowed`, `not-allowed`) and `local_work` say where work may run. `local_work: read-only` (the default) keeps this machine for reading: the manager and its subagents read files, `git` and `gh` here, and nothing here installs, builds, tests, starts the application or runs a local agent. `allowed` permits those too.
 - `ci`: `required` (default) or `ignored`. `ignored` means GitHub's checks say nothing about this project (none exist, or they cannot run). Then, wherever a skill, the brief or a script says CI, checks or green: the proof is the project's full check on the pull request's head (`integrate` §2c, recorded as `check_sha`); `gate.py` gets `--ci ignored --check-sha`; the watch scripts get `--ci-ignored`; nobody waits for, reacts to, or reports a GitHub check or a post-merge run, to the user or in a report.
@@ -232,6 +232,7 @@ python3 <plugin root>/skills/dispatch/scripts/registry.py --file .specs/<bundle>
 | `stream-seq N` | Record `stream.last_seq` |
 | `policy key=value…` | Set run policy keys |
 | `plugin [--read]` | Say whether the plugin changed since this run read its rules (exit 3: it did); `--read` records that they were read (§ Read the rules again) |
+| `finished-sessions` | Print the cloud sessions of replaced and retired agents that may be archived, over every bundle of this clone, and on stderr the ones it keeps back (`cloud-agent-tools.md` § Close a finished session). `agent … archived_at=<ISO>` takes one off this list |
 | `watch-command [--tick M] [--branches] [--fresh]` | Print the `team-watch.sh` command for the team's Monitor, from the run rules and every open assignment (§4 step 4 of the dispatch skill). Ticks every 10 minutes while the run has a board and an assignment is `running` or `pushed`; `--tick 0` for none. Exit 1 when nothing is open. Writes nothing |
 | `contract <key> "text"` | Add or replace a `contract_notes` entry |
 | `log --run-log <path> "text"` | Append one line to the run log |

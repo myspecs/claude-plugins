@@ -44,6 +44,31 @@ class RegistryTest(unittest.TestCase):
                             f"session_{agent}_{len(self.data()['team'])}", "--url", "u",
                             "--started-at", "2026-11-06T10:00:00Z", *extra)
 
+    def test_finished_sessions_over_all_bundles(self):
+        def agent(slot, sid, status, *jobs, **extra):
+            return dict({"agent": slot, "title": f"Ada ({slot})", "session_id": sid, "status": status,
+                         "assignments": [{"id": f"{slot}-{n}", "status": s, "pr": pr} for n, (s, pr) in enumerate(jobs, 1)]}, **extra)
+        os.makedirs(os.path.join(self.tmp.name, ".specs", "old"))
+        with open(os.path.join(self.tmp.name, ".specs", "old", "factory-sessions.json"), "w") as f:
+            json.dump({"bundle": "old", "team": [
+                agent("a1", "session_1", "retired", ("merged", 4), ("merged", 6)),
+                agent("a2", "session_2", "idle", ("merged", 5)),
+                agent("a3", "session_3", "retired", ("merged", 7), archived_at="2026-12-26T03:00:00Z"),
+                agent("a4", "local-4", "retired", ("merged", 8)),
+                agent("a5", "session_live", "retired", ("merged", 9))]}, f)
+        with open(self.file, "w") as f:
+            json.dump({"bundle": "b", "team": [
+                agent("a1", "session_live", "running", ("running", None)),
+                agent("a2", "session_6", "replaced", ("failed", 10)),
+                agent("a3", "session_7", "replaced", ("pr-open", 11))]}, f)
+        r = self.run_cmd("finished-sessions")
+        self.assertEqual(r.stdout.splitlines(), ["Ada (a1): session_1 | old a1 | PRs 4, 6", "Ada (a2): session_6 | b a2 | PRs 10"])
+        self.assertEqual(len(r.stderr.splitlines()), 3)
+        for sid in ("session_2", "session_live", "session_7"):
+            self.assertIn(sid, r.stderr)
+        self.run_cmd("agent", "--agent", "a2", "archived_at=2026-12-26T03:00:00Z")
+        self.assertNotIn("session_6", self.run_cmd("finished-sessions").stdout)
+
     # run rules and a missing registry
     def test_policy_creates_the_registry_and_keeps_rules_for_the_next_run(self):
         self.file = os.path.join(self.tmp.name, ".specs", "new", "factory-sessions.json")
