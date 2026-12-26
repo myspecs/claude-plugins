@@ -59,15 +59,45 @@ class RegistryTest(unittest.TestCase):
         with open(self.file, "w") as f:
             json.dump({"bundle": "b", "team": [
                 agent("a1", "session_live", "running", ("running", None)),
-                agent("a2", "session_6", "replaced", ("failed", 10)),
+                agent("a2", "session_6", "replaced", ("merged", 10)),
                 agent("a3", "session_7", "replaced", ("pr-open", 11))]}, f)
         r = self.run_cmd("finished-sessions")
         self.assertEqual(r.stdout.splitlines(), ["Ada (a1): session_1 | old a1 | PRs 4, 6", "Ada (a2): session_6 | b a2 | PRs 10"])
-        self.assertEqual(len(r.stderr.splitlines()), 3)
-        for sid in ("session_2", "session_live", "session_7"):
+        self.assertEqual(len(r.stderr.splitlines()), 2)   # the working session_live is no news
+        for sid in ("session_2", "session_7"):
             self.assertIn(sid, r.stderr)
         self.run_cmd("agent", "--agent", "a2", "archived_at=2026-12-26T03:00:00Z")
         self.assertNotIn("session_6", self.run_cmd("finished-sessions").stdout)
+
+    def finished(self, **bundles):
+        """finished-sessions for bundles given as lists of (session id, agent status, [(assignment status, pr)], extra)."""
+        for bundle, team in bundles.items():
+            os.makedirs(os.path.join(self.tmp.name, ".specs", bundle), exist_ok=True)
+            with open(os.path.join(self.tmp.name, ".specs", bundle, "factory-sessions.json"), "w") as f:
+                json.dump({"bundle": bundle, "team": [
+                    dict({"agent": f"a{i}", "title": f"Ada (a{i})", "session_id": sid, "status": status, "assignments": [
+                        {"id": f"a{i}-{n}", "status": s, "pr": pr} for n, (s, pr) in enumerate(jobs, 1)]}, **extra)
+                    for i, (sid, status, jobs, extra) in enumerate(team, 1)]}, f)
+        r = self.run_cmd("finished-sessions")
+        return r.stdout, r.stderr
+
+    def test_a_session_with_open_work_in_any_bundle_is_never_printed(self):
+        done, still = [("merged", 4)], [("pr-open", 9)]
+        for old, new in ((done, still), (still, done)):
+            out, err = self.finished(old=[("session_1", "retired", old, {})], b=[("session_1", "retired", new, {})])
+            self.assertEqual(out, "")
+            self.assertIn("pr-open", err)
+        out, _ = self.finished(old=[("session_1", "retired", done, {"archived_at": "2026-12-26T03:00:00Z"})],
+                               b=[("session_1", "retired", done, {})])
+        self.assertEqual(out, "")   # archived under one entry is archived
+
+    def test_work_that_never_merged_is_kept_for_a_check_by_hand(self):
+        for jobs in ([("failed", None)], [("merged", 4), ("failed", None)], [("reassigned", 7)], [("someday", 8)]):
+            out, err = self.finished(b=[("session_1", "replaced", jobs, {})])
+            self.assertEqual(out, "", jobs)
+            self.assertIn("check by hand", err)
+            self.assertIn(jobs[-1][0], err)
+        self.assertIn("session_1", self.finished(b=[("session_1", "replaced", [("merged", 4)], {})])[0])
 
     # run rules and a missing registry
     def test_policy_creates_the_registry_and_keeps_rules_for_the_next_run(self):
