@@ -33,7 +33,7 @@ Take the first active checker, in this order: one that checked this pull request
 
 Put this in front of the brief of a reused checker:
 
-> Software Factory Manager: your next check. It replaces the pull request, commit, time limit and criteria of the earlier one; an earlier result proves nothing about this commit. First stop every process your earlier checks left running, and make sure `git status --short` is empty: discard leftovers of your own runs. In step 2 run every setup command again, because dependencies may have changed; one that finds nothing to do is quick.
+> Software Factory Manager: your next check. It replaces the pull request, commit, time limit and criteria of the earlier one; an earlier result proves nothing about this commit. First stop every process your earlier checks left running, and make sure `git status --short` is empty: discard leftovers of your own runs, ignored files included (build output, caches, test reports, a local test database: `git clean -ndX` lists them; keep only installed dependencies). In step 2 run every setup command again, because dependencies may have changed; one that finds nothing to do is quick.
 
 The message fails because the session is missing or archived, or the wait ends without any answer: mark the line `finished` and start a new checker. A checker is finished after its fifth check, or as said above; then archive it as the dispatch skill's `references/cloud-agent-tools.md` § Close a finished session, Checkers says. When the bundle closes, one active checker stays for the next bundle; the others are finished.
 

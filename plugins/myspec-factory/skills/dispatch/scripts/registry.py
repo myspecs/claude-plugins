@@ -73,10 +73,11 @@ Usage (--file is required by every subcommand except `log` and `new-key`):
         notice, except those that only print a value (assign and watch-command print it on stderr)
   registry.py init --file F [--project-id P]             create the registry, or set its project id
   registry.py finished-sessions --file F
-        the cloud sessions of replaced and retired agents that may be archived, over every bundle's registry
-        next to F: "<title>: <session_id> | <bundle> <slot> | PRs <n, n>" lines, oldest bundle first. Leaves
-        out the ones with archived_at. A session it keeps back (work still open, an agent never retired) is
-        named on stderr with the reason. Writes nothing; F need not exist yet
+        the cloud sessions of replaced and retired agents whose every assignment merged, over every bundle's
+        registry next to F: "<title>: <session_id> | <bundle> <slot> | PRs <n, n>" lines, oldest bundle first.
+        Leaves out the ones with archived_at. A session with anything else in any registry is kept back and
+        named on stderr with the reason: work still open, an agent never retired, or an assignment that failed
+        or was reassigned (its work may not be pushed). Writes nothing; F need not exist yet
   registry.py watch-command --file F [--tick M] [--branches] [--fresh]
         print the team-watch.sh command for the Monitor, built from the run rules and every open assignment.
         --tick: minutes between board-tick lines, 0 for none; default 10 while the run has a board and an
@@ -824,36 +825,45 @@ def cmd_watch_command(a):
 
 
 def cmd_finished_sessions(a):
-    """Titles repeat from bundle to bundle, so the session id is what identifies a session here."""
+    """Titles repeat from bundle to bundle, so the session id is what identifies a session here. Archiving cannot
+    be taken back for work that was not pushed: every entry of a session must be finished, else it is kept."""
     mine = os.path.abspath(a.file)
-    entries, live = [], set()
+    sessions, archived = {}, set()
     paths = glob.glob(os.path.join(os.path.dirname(os.path.dirname(mine)), "*", "factory-sessions.json"))
     for path in sorted(paths, key=lambda p: (os.path.abspath(p) == mine, os.path.getmtime(p))):
         data = load(path)
         bundle = data.get("bundle") or os.path.basename(os.path.dirname(path))
         for e in team_of(data):
             sid = str(e.get("session_id") or "")
-            if not sid.startswith("session_") or e.get("archived_at"):
-                continue   # a local agent, or done
-            entries.append((os.path.abspath(path) == mine, bundle, e, sid))
+            if not sid.startswith("session_"):
+                continue   # a local agent
+            if e.get("archived_at"):
+                archived.add(sid)
+            sessions.setdefault(sid, []).append((os.path.abspath(path) == mine, bundle, e))
+    for sid, entries in sessions.items():
+        if sid in archived:
+            continue
+        reasons, prs, working_here = [], [], False
+        for current, bundle, e in entries:
+            where = f"{bundle} {e.get('agent')}"
             if e.get("status") not in ("replaced", "retired"):
-                live.add(sid)
-    seen = set()
-    for current, bundle, e, sid in entries:
-        jobs = e.get("assignments") or []
-        still_open = [s.get("id") for s in jobs if s.get("status") in OPEN_STATUSES]
+                working_here = working_here or (current and e.get("status") in ("running", "idle"))
+                reasons.append(f"{where} has status {e.get('status')}, never retired")
+            for s in e.get("assignments") or []:
+                if s.get("pr"):
+                    prs.append(str(s["pr"]))
+                if s.get("status") in OPEN_STATUSES:
+                    reasons.append(f"{where}: {s.get('id')} is still {s.get('status')}")
+                elif s.get("status") != "merged":
+                    pr = f"PR {s['pr']}" if s.get("pr") else "no pull request"
+                    reasons.append(f"{where}: {s.get('id')} is {s.get('status')} with {pr}, "
+                                   "so work may not be pushed: check by hand")
+        _, bundle, e = entries[-1]
         what = f"{e.get('title') or e.get('name')}: {sid} | {bundle} {e.get('agent')}"
-        if e.get("status") not in ("replaced", "retired"):
-            if not current:
-                print(f"kept: {what}: status {e.get('status')}, never retired", file=sys.stderr)
-        elif still_open:
-            print(f"kept: {what}: open {', '.join(map(str, still_open))}", file=sys.stderr)
-        elif sid in live:
-            print(f"kept: {what}: the same session still works in another entry", file=sys.stderr)
-        elif sid not in seen:
-            seen.add(sid)
-            prs = ", ".join(str(s["pr"]) for s in jobs if s.get("pr")) or "none"
-            print(f"{what} | PRs {prs}")
+        if not reasons:
+            print(f"{what} | PRs {', '.join(prs) or 'none'}")
+        elif not working_here:   # this run's working agents are no news
+            print(f"kept: {what}: {'; '.join(reasons)}", file=sys.stderr)
 
 
 def cmd_init(a):

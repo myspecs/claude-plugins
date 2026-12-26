@@ -118,9 +118,11 @@ A closed bundle leaves no session behind in the user's list, except the one chec
 
 ### Agents
 
-When: a replaced session, once its assignments are settled; every agent, once the bundle is closed and it is `retired`; at the start of a run, whatever an earlier bundle left. `registry.py … finished-sessions` prints them over all bundles of this clone, and names on stderr what it keeps back and why. An agent of a closed bundle that was `never retired`: check its pull requests, set `status=retired` in that bundle's registry, and run it again.
+When: a replaced session, once its assignments are settled; every agent, once the bundle is closed and it is `retired`; at the start of a run, whatever an earlier bundle left. `registry.py … finished-sessions` prints those whose every assignment merged, over all bundles of this clone, and names on stderr what it keeps back and why. An agent of a closed bundle that was `never retired`: check its pull requests, set `status=retired` in that bundle's registry, and run it again.
 
-Archiving makes the session read-only and releases its container; what was not pushed is lost. So for each line it prints:
+One kept for a `check by hand` had an assignment that failed or was reassigned, so its container may hold the only copy of that work. Archive it only when you have read where that work went (`list_events`): merged through another pull request, on a pushed branch (`git ls-remote`), or dropped on purpose. You cannot tell, or cannot read the session: leave it open and tell the user.
+
+Archiving makes the session read-only and releases its container; what was not pushed is lost for good. So for each line it prints:
 
 - all its pull requests are merged or closed (`gh pr view`), and its Factory report and contract notes are recorded;
 - the end of its session (`list_events`, a small `limit`) names no work that is neither pushed nor dropped on purpose. It does: keep that session and tell the user what it holds.
