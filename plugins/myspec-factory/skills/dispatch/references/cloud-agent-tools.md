@@ -11,6 +11,7 @@ Claude Code decides which of these tools a session gets, and it differs:
 | Session | Tools seen |
 |---|---|
 | Manager in a normal terminal | `list_events` only |
+| The same, after `/remote-control` was turned on in it (tried 2026-12-26) | Still `list_events` only |
 | Session hosted by Remote Control's server mode (2.1.353, 2026-12) | The full set |
 | Cloud session | `subscribe_pr_activity` seen in use; look for the others |
 
